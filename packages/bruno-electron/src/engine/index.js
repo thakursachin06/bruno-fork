@@ -25,6 +25,7 @@
  * a load-test worker builds one context per virtual user.
  */
 const path = require('node:path');
+const { timingsOf } = require('../load/request-timings');
 const axios = require('axios');
 const qs = require('qs');
 const { get, extend, cloneDeep } = require('lodash');
@@ -492,6 +493,8 @@ const createEngine = ({ settings, events, oauth2 }) => {
       statusText: response.statusText,
       httpVersion: response.httpVersion || response?.request?.res?.httpVersion || '1.1',
       durationMs: responseTime ?? performance.now() - startedAt,
+      // Where the time went (connect, TLS, waiting, …); null unless a load test enabled timing.
+      timings: timingsOf(response.request),
       size: bodySize,
       response
     };
@@ -621,6 +624,7 @@ const createEngine = ({ settings, events, oauth2 }) => {
       statusText: sent.statusText,
       httpVersion: sent.httpVersion,
       durationMs: sent.durationMs,
+      timings: sent.timings,
       size: sent.size,
       checks,
       scriptErrors: outcome.scriptErrors,

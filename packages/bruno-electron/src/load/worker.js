@@ -18,6 +18,9 @@ const { createExecutionContext } = require('../engine/context');
 const { createSnapshotSettingsProvider, createSnapshotOAuth2Provider } = require('../engine/snapshot-adapters');
 const { splitEvenly, targetVirtualUsers, totalDurationSec, isFiniteProfile, requestRateAt, peakVirtualUsers } = require('./profile');
 const { createInterval, recordRequest } = require('./metrics');
+const requestTimings = require('./request-timings');
+
+requestTimings.enable();
 const { record } = require('./histogram');
 const { runItemsInOrder } = require('./setup-teardown');
 const { createRowPicker } = require('./data-file');

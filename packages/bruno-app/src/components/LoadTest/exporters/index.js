@@ -66,7 +66,7 @@ export const exportFileBaseName = (report, collectionName = 'collection') => {
   return `load-test-${safeName}-${stamp}`;
 };
 
-export const toJson = (report, meta = {}) => JSON.stringify({ collection: meta.collectionName, ...report }, null, 2);
+export const toJson = (report, meta = {}) => JSON.stringify({ collection: meta.collectionName, runName: meta.runName, ...report }, null, 2);
 
 const csvCell = (value) => {
   if (value === null || value === undefined) return '';
@@ -228,8 +228,8 @@ export const toHtml = (report, meta = {}) => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style>
-  :root { --ink: #1f2328; --muted: #656d76; --line: #d8dee4; --surface: #ffffff; --series: #2f6fb3; --pass: #1a7f37; --warn: #9a6700; --fail: #cf222e; }
-  @media (prefers-color-scheme: dark) { :root { --ink: #e6edf3; --muted: #9198a1; --line: #30363d; --surface: #0d1117; --series: #6ca4e8; --pass: #3fb950; --warn: #d29922; --fail: #f85149; } }
+  :root { --ink: #1f2328; --muted: #656d76; --line: #d8dee4; --surface: #ffffff; --stripe: #f6f8fa; --series: #2f6fb3; --pass: #1a7f37; --warn: #9a6700; --fail: #cf222e; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #e6edf3; --muted: #9198a1; --line: #30363d; --surface: #0d1117; --stripe: #161b22; --series: #6ca4e8; --pass: #3fb950; --warn: #d29922; --fail: #f85149; } }
   body { margin: 0; padding: 24px; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--surface); }
   h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 24px 0 8px; }
   .muted { color: var(--muted); }
@@ -243,7 +243,8 @@ export const toHtml = (report, meta = {}) => {
   svg { width: 100%; height: auto; } svg text { font-size: 10px; fill: var(--muted); }
   svg .grid { stroke: var(--line); stroke-width: 1; } svg .series { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th, td { padding: 6px 8px; text-align: right; white-space: nowrap; }
+  th { border-bottom: 1px solid var(--line); } tbody tr:nth-child(even) { background: var(--stripe); }
   td:last-child { white-space: normal; } th:first-child, td:first-child { text-align: left; }
   th { font-weight: 500; color: var(--muted); }
   .chip { display: inline-block; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; font-size: 12px; }

@@ -1,10 +1,10 @@
 import React, { useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { IconPlayerPlay, IconPlayerStop } from '@tabler/icons';
+import { IconAdjustmentsHorizontal, IconArrowsDiff, IconChevronRight, IconPlayerPlay, IconPlayerStop } from '@tabler/icons';
 import toast from 'react-hot-toast';
 import Button from 'ui/Button/index';
 import { startLoadTest, stopLoadTest } from 'providers/ReduxStore/slices/load-tests-actions';
-import { DEFAULT_LOAD_TEST_CONFIG, selectLoadTest, updateLoadTestConfig } from 'providers/ReduxStore/slices/load-tests';
+import { DEFAULT_LOAD_TEST_CONFIG, renameLoadTestRun, selectLoadTest, setCompareRun, setLoadTestView, updateLoadTestConfig } from 'providers/ReduxStore/slices/load-tests';
 import LoadTestCharts from './LoadTestCharts';
 import ProfilePreview from './ProfilePreview';
 import RequestTable from './RequestTable';
@@ -12,6 +12,10 @@ import RunSummary from './RunSummary';
 import SelectMenu from './SelectMenu';
 import RunOrderPanel from './RunOrderPanel';
 import GroupTabs from './GroupTabs';
+import RunBreadcrumb from './RunBreadcrumb';
+import RunLink from './RunLink';
+import TimingBreakdown from './TimingBreakdown';
+import CompareRuns from './CompareRuns';
 import { configGroups, newGroup, totalShare, withEvenShares } from './groups';
 import { LOAD_BY_OPTIONS, MAX_REQUESTS_PER_SECOND, PROFILE_OPTIONS, buildProfile, describePlan, durationSecOf, isRateMode, markersFor, previewPoints } from './profiles';
 
@@ -123,6 +127,22 @@ const LoadTest = ({ collection }) => {
 
   const setConfig = (changes) => dispatch(updateLoadTestConfig({ collectionUid: collection.uid, changes }));
   const isActive = status === 'starting' || status === 'running' || status === 'stopping';
+  // Three screens: the setup, the run (opened when a run starts) and the comparison of two runs.
+  // Leaving the run screen doesn't stop the run; the setup screen links back to it.
+  const showCompare = loadTest?.view === 'compare';
+  const showRun = !showCompare && loadTest?.view === 'run' && status !== 'idle';
+  const showSetup = !showRun && !showCompare;
+  const showView = (view) => dispatch(setLoadTestView({ collectionUid: collection.uid, view }));
+  const runTitle = loadTest?.runName || `Run ${loadTest?.runNumber || 1}`;
+  // The finished run, as the comparison takes it (a snapshot, so a new run doesn't change it).
+  const currentRun = status === 'done' && report
+    ? { label: runTitle, source: 'run', report: { ...report, collection: collection.name, runName: runTitle } }
+    : null;
+  const compare = loadTest?.compare || { a: null, b: null };
+  const openCompare = () => {
+    if (currentRun && !compare.a && !compare.b) dispatch(setCompareRun({ collectionUid: collection.uid, slot: 'b', run: currentRun }));
+    showView('compare');
+  };
 
   // Changes to the selected group (materialises the groups list on first edit).
   const updateGroups = (next, extra = {}) => setConfig({ groups: next, ...extra });
@@ -211,213 +231,273 @@ const LoadTest = ({ collection }) => {
 
   return (
     <StyledWrapper className="flex flex-col gap-4 p-4 h-full overflow-auto" data-testid="load-test">
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="text-lg font-medium">Load test <span className="text-xs text-muted ml-1">beta</span></div>
-          <div className="text-xs text-muted">
-            Runs on this machine, outside the app process.
+      {showRun ? (
+        <div className="flex items-center justify-between gap-2" data-testid="load-test-run-header">
+          <RunBreadcrumb
+            runName={runTitle}
+            onBack={() => showView('setup')}
+            onRename={(name) => dispatch(renameLoadTestRun({ collectionUid: collection.uid, name }))}
+          />
+          <div className="flex items-center gap-2">
+            {isActive ? (
+              <Button color="danger" icon={<IconPlayerStop size={16} />} onClick={handleStop} disabled={status !== 'running'} data-testid="load-test-stop">
+                {status === 'stopping' ? 'Stopping…' : 'Stop'}
+              </Button>
+            ) : (
+              <>
+                <Button variant="outline" color="secondary" icon={<IconArrowsDiff size={16} />} onClick={openCompare} data-testid="load-test-open-compare">
+                  Compare
+                </Button>
+                <Button variant="outline" color="secondary" icon={<IconAdjustmentsHorizontal size={16} />} onClick={() => showView('setup')} data-testid="load-test-edit-setup">
+                  Edit setup
+                </Button>
+                <Button icon={<IconPlayerPlay size={16} />} onClick={handleStart} data-testid="load-test-start">
+                  Run again
+                </Button>
+              </>
+            )}
           </div>
         </div>
-        {isActive ? (
-          <Button color="danger" icon={<IconPlayerStop size={16} />} onClick={handleStop} disabled={status !== 'running'} data-testid="load-test-stop">
-            {status === 'stopping' ? 'Stopping…' : 'Stop'}
-          </Button>
-        ) : (
-          <Button icon={<IconPlayerPlay size={16} />} onClick={handleStart} data-testid="load-test-start">
-            Start run
-          </Button>
-        )}
-      </div>
-
-      <div className="load-test-columns">
-        <fieldset disabled={isActive} className="settings flex flex-col gap-3 min-w-0">
-          <div className="font-medium">Set up your load test</div>
-
-          <div className="segmented" role="radiogroup" aria-label="Load by" data-testid="load-test-load-by">
-            {LOAD_BY_OPTIONS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={(config.loadBy || 'users') === option.value}
-                className={(config.loadBy || 'users') === option.value ? 'active' : ''}
-                onClick={() => setConfig({ loadBy: option.value })}
-                data-testid={`load-test-load-by-${option.value}`}
-              >
-                {option.label}
-              </button>
-            ))}
+      ) : showCompare ? (
+        <div className="flex items-center justify-between gap-2" data-testid="load-test-compare-header">
+          <nav className="breadcrumb" aria-label="Breadcrumb" data-testid="load-test-breadcrumb">
+            <button type="button" className="breadcrumb-link" onClick={() => showView('setup')} data-testid="load-test-breadcrumb-setup">
+              Load test
+            </button>
+            <IconChevronRight size={14} strokeWidth={1.5} className="breadcrumb-separator" aria-hidden="true" />
+            <span className="breadcrumb-current" aria-current="page">Compare runs</span>
+          </nav>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-2" data-testid="load-test-setup-header">
+          <div className="min-w-0">
+            <nav className="breadcrumb" aria-label="Breadcrumb" data-testid="load-test-breadcrumb">
+              <span className="breadcrumb-current" aria-current="page">Load test</span>
+              <span className="text-xs text-muted">beta</span>
+              {status !== 'idle' && (
+                <>
+                  <IconChevronRight size={14} strokeWidth={1.5} className="breadcrumb-separator" aria-hidden="true" />
+                  <RunLink status={status} runName={runTitle} progress={progress} report={report} onOpen={() => showView('run')} />
+                </>
+              )}
+            </nav>
+            <div className="text-xs text-muted">
+              Runs on this machine, outside the app process.
+            </div>
           </div>
-          <div className="text-xs text-muted -mt-1">
-            {rateMode
-              ? 'Requests go out on a fixed schedule, whatever the response time. Shows whether the server keeps up with this much traffic.'
-              : 'Each user runs the requests in a loop, waiting for every response. Shows how the server behaves with this many people at once.'}
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <label className="flex flex-col gap-1">
-              <span className="field-label">Load profile</span>
-              <SelectMenu value={profileType} options={PROFILE_OPTIONS} disabled={isActive} onChange={(value) => setConfig({ profileType: value })} testId="load-test-profile" ariaLabel="Load profile" />
-            </label>
-            {rateMode ? (
-              <label className="flex flex-col gap-1">
-                <span className="field-label">{profileType === 'fixed' ? 'Requests per second' : 'Max requests per second'}</span>
-                <input className="textbox" type="number" min="1" max={MAX_REQUESTS_PER_SECOND} value={rps} onChange={(e) => setConfig({ rps: e.target.value })} data-testid="load-test-rps-target" />
-              </label>
+          <div className="flex items-center gap-3">
+            <Button variant="outline" color="secondary" icon={<IconArrowsDiff size={16} />} onClick={openCompare} data-testid="load-test-open-compare">
+              Compare runs
+            </Button>
+            {isActive ? (
+              <Button color="danger" icon={<IconPlayerStop size={16} />} onClick={handleStop} disabled={status !== 'running'} data-testid="load-test-stop">
+                {status === 'stopping' ? 'Stopping…' : 'Stop'}
+              </Button>
             ) : (
+              <Button icon={<IconPlayerPlay size={16} />} onClick={handleStart} data-testid="load-test-start">
+                Start run
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {showCompare && <CompareRuns collectionUid={collection.uid} compare={compare} currentRun={currentRun} />}
+
+      {showSetup && (
+        <div className="load-test-columns">
+          <fieldset disabled={isActive} className="settings flex flex-col gap-3 min-w-0">
+            <div className="font-medium">Set up your load test</div>
+
+            <div className="segmented" role="radiogroup" aria-label="Load by" data-testid="load-test-load-by">
+              {LOAD_BY_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={(config.loadBy || 'users') === option.value}
+                  className={(config.loadBy || 'users') === option.value ? 'active' : ''}
+                  onClick={() => setConfig({ loadBy: option.value })}
+                  data-testid={`load-test-load-by-${option.value}`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <div className="text-xs text-muted -mt-1">
+              {rateMode
+                ? 'Requests go out on a fixed schedule, whatever the response time. Shows whether the server keeps up with this much traffic.'
+                : 'Each user runs the requests in a loop, waiting for every response. Shows how the server behaves with this many people at once.'}
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
               <label className="flex flex-col gap-1">
-                <span className="field-label">{profileType === 'fixed' ? 'Virtual users' : 'Max virtual users'}</span>
-                <input className="textbox" type="number" min="1" value={vus} onChange={(e) => setConfig({ vus: e.target.value })} data-testid="load-test-vus" />
+                <span className="field-label">Load profile</span>
+                <SelectMenu value={profileType} options={PROFILE_OPTIONS} disabled={isActive} onChange={(value) => setConfig({ profileType: value })} testId="load-test-profile" ariaLabel="Load profile" />
               </label>
-            )}
-            <NumberField label="Test duration" value={durationMin} min={0.1} step="0.5" onChange={(value) => setConfig({ durationMin: value })} testId="load-test-duration" suffix="mins" />
-          </div>
+              {rateMode ? (
+                <label className="flex flex-col gap-1">
+                  <span className="field-label">{profileType === 'fixed' ? 'Requests per second' : 'Max requests per second'}</span>
+                  <input className="textbox" type="number" min="1" max={MAX_REQUESTS_PER_SECOND} value={rps} onChange={(e) => setConfig({ rps: e.target.value })} data-testid="load-test-rps-target" />
+                </label>
+              ) : (
+                <label className="flex flex-col gap-1">
+                  <span className="field-label">{profileType === 'fixed' ? 'Virtual users' : 'Max virtual users'}</span>
+                  <input className="textbox" type="number" min="1" value={vus} onChange={(e) => setConfig({ vus: e.target.value })} data-testid="load-test-vus" />
+                </label>
+              )}
+              <NumberField label="Test duration" value={durationMin} min={0.1} step="0.5" onChange={(value) => setConfig({ durationMin: value })} testId="load-test-duration" suffix="mins" />
+            </div>
 
-          <div className="preview-box">
-            <ProfilePreview
-              points={previewPoints(config)}
-              unit={rateMode ? 'req/s' : 'VUs'}
-              durationSec={durationSecOf(config)}
-              markers={markersFor(config)}
-              markerLabels={MARKER_LABELS[profileType] || []}
-              disabled={isActive}
-              onMarkerChange={(index, seconds) => {
-                const total = durationSecOf(config);
-                const fractions = markersFor(config).map((value) => value / total);
-                fractions[index] = seconds / total;
-                setConfig({ markers: { ...(config.markers || {}), [profileType]: fractions } });
-              }}
-            />
-            <div className="text-xs text-muted mt-2" data-testid="load-test-plan">{plan}</div>
-            {profileType !== 'fixed' && (
-              <div className="grid grid-cols-3 gap-3 mt-3">
-                {rateMode
-                  ? <NumberField label={profileType === 'ramp' ? 'Initial requests per second' : 'Base requests per second'} value={baseRps} onChange={(value) => setConfig({ baseRps: value })} testId="load-test-base-rps" />
-                  : <NumberField label={profileType === 'ramp' ? 'Initial load' : 'Base load'} value={baseVus} onChange={(value) => setConfig({ baseVus: value })} testId="load-test-base-vus" />}
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-3 gap-3 items-end">
-            {!rateMode && (
-              <NumberField label="Pause between runs" value={thinkTimeMs} onChange={(value) => setConfig({ thinkTimeMs: value })} testId="load-test-think-time" suffix="ms" />
-            )}
-            <label className="flex flex-col gap-1">
-              <span className="field-label">Workers</span>
-              <SelectMenu
-                value={String(maxWorkers || 'auto')}
+            <div className="preview-box">
+              <ProfilePreview
+                points={previewPoints(config)}
+                unit={rateMode ? 'req/s' : 'VUs'}
+                durationSec={durationSecOf(config)}
+                markers={markersFor(config)}
+                markerLabels={MARKER_LABELS[profileType] || []}
                 disabled={isActive}
-                onChange={(value) => setConfig({ maxWorkers: value === 'auto' || value === 'max' ? value : Number(value) })}
-                testId="load-test-workers"
-                ariaLabel="Workers"
-                options={[
-                  { value: 'auto', label: 'Auto (recommended)' },
-                  { value: 'max', label: `Maximum (${Math.max(1, cores - 1)})` },
-                  ...Array.from({ length: Math.max(1, cores - 1) }, (_, index) => ({ value: String(index + 1), label: `${index + 1} of ${cores} cores` }))
-                ]}
+                onMarkerChange={(index, seconds) => {
+                  const total = durationSecOf(config);
+                  const fractions = markersFor(config).map((value) => value / total);
+                  fractions[index] = seconds / total;
+                  setConfig({ markers: { ...(config.markers || {}), [profileType]: fractions } });
+                }}
               />
-            </label>
-            <label className="flex items-start gap-2 col-span-3">
-              <input type="checkbox" checked={scriptsEnabled} onChange={(e) => setConfig({ scriptsEnabled: e.target.checked })} data-testid="load-test-scripts" />
-              <span>
-                <span className="text-sm">Run scripts and tests</span>
-                <span className="block text-xs text-muted">
-                  Off sends each request as prepared once per user: much more load from this machine, but no scripts, variables from responses or tests.
-                </span>
-              </span>
-            </label>
-          </div>
-          {scriptsEnabled && sandboxMode === 'safe' && (
-            <div className="shared-sandbox" data-testid="load-test-shared-sandbox">
-              <label className="flex items-start gap-2">
-                <input type="checkbox" checked={Boolean(sharedSandbox)} onChange={(e) => setConfig({ sharedSandbox: e.target.checked })} data-testid="load-test-shared-sandbox-toggle" />
+              <div className="text-xs text-muted mt-2" data-testid="load-test-plan">{plan}</div>
+              {profileType !== 'fixed' && (
+                <div className="grid grid-cols-3 gap-3 mt-3">
+                  {rateMode
+                    ? <NumberField label={profileType === 'ramp' ? 'Initial requests per second' : 'Base requests per second'} value={baseRps} onChange={(value) => setConfig({ baseRps: value })} testId="load-test-base-rps" />
+                    : <NumberField label={profileType === 'ramp' ? 'Initial load' : 'Base load'} value={baseVus} onChange={(value) => setConfig({ baseVus: value })} testId="load-test-base-vus" />}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 items-end">
+              {!rateMode && (
+                <NumberField label="Pause between runs" value={thinkTimeMs} onChange={(value) => setConfig({ thinkTimeMs: value })} testId="load-test-think-time" suffix="ms" />
+              )}
+              <label className="flex flex-col gap-1">
+                <span className="field-label">Workers</span>
+                <SelectMenu
+                  value={String(maxWorkers || 'auto')}
+                  disabled={isActive}
+                  onChange={(value) => setConfig({ maxWorkers: value === 'auto' || value === 'max' ? value : Number(value) })}
+                  testId="load-test-workers"
+                  ariaLabel="Workers"
+                  options={[
+                    { value: 'auto', label: 'Auto (recommended)' },
+                    { value: 'max', label: `Maximum (${Math.max(1, cores - 1)})` },
+                    ...Array.from({ length: Math.max(1, cores - 1) }, (_, index) => ({ value: String(index + 1), label: `${index + 1} of ${cores} cores` }))
+                  ]}
+                />
+              </label>
+              <label className="flex items-start gap-2 col-span-3">
+                <input type="checkbox" checked={scriptsEnabled} onChange={(e) => setConfig({ scriptsEnabled: e.target.checked })} data-testid="load-test-scripts" />
                 <span>
-                  <span className="text-sm">Reuse script sandboxes <span className="text-xs text-muted">(experimental)</span></span>
+                  <span className="text-sm">Run scripts and tests</span>
                   <span className="block text-xs text-muted">
-                    Builds each Safe Mode sandbox once and reuses it for later scripts, like Postman. Several times faster with scripts and tests, but scripts stop being fully isolated from each other.
+                    Off sends each request as prepared once per user: much more load from this machine, but no scripts, variables from responses or tests.
                   </span>
                 </span>
               </label>
-              <details className="mt-1 text-xs" open={Boolean(sharedSandbox)} data-testid="load-test-shared-sandbox-risks">
-                <summary className={sharedSandbox ? 'warning' : 'text-muted'}>What might break</summary>
-                <ul className="list-disc ml-5 mt-1 flex flex-col gap-1">
-                  <li>Values a script puts on the global object (<code>counter = counter || 0</code>, <code>globalThis.token = …</code>) carry over to later scripts, including other users'. <code>bru.setVar</code>, environment variables and cookies stay per user.</li>
-                  <li>Changes to built-in objects or libraries (<code>Array.prototype</code>, <code>JSON</code>, <code>Date</code>, chai plugins, a moment locale) affect later scripts on the same sandbox. Their tests can fail for no visible reason, or pass when they shouldn't.</li>
-                  <li>A script that leaks memory or breaks the sandbox affects other users until it is rebuilt (after any script error, or every 500 scripts).</li>
-                  <li>Results can differ from the Runner, where every script starts clean. If tests fail only with this on, turn it off.</li>
-                </ul>
-              </details>
             </div>
-          )}
-          <div className="text-xs text-muted -mt-1" data-testid="load-test-workers-note">
-            Workers: each one runs a share of the users on its own CPU core. Auto uses this machine's performance cores (about half the cores where that isn't known), fewer if other apps are busy. Maximum uses every core but one.
+            {scriptsEnabled && sandboxMode === 'safe' && (
+              <div className="shared-sandbox" data-testid="load-test-shared-sandbox">
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" checked={Boolean(sharedSandbox)} onChange={(e) => setConfig({ sharedSandbox: e.target.checked })} data-testid="load-test-shared-sandbox-toggle" />
+                  <span>
+                    <span className="text-sm">Reuse script sandboxes <span className="text-xs text-muted">(experimental)</span></span>
+                    <span className="block text-xs text-muted">
+                      Builds each Safe Mode sandbox once and reuses it for later scripts, like Postman. Several times faster with scripts and tests, but scripts stop being fully isolated from each other.
+                    </span>
+                  </span>
+                </label>
+                <details className="mt-1 text-xs" open={Boolean(sharedSandbox)} data-testid="load-test-shared-sandbox-risks">
+                  <summary className={sharedSandbox ? 'warning' : 'text-muted'}>What might break</summary>
+                  <ul className="list-disc ml-5 mt-1 flex flex-col gap-1">
+                    <li>Values a script puts on the global object (<code>counter = counter || 0</code>, <code>globalThis.token = …</code>) carry over to later scripts, including other users'. <code>bru.setVar</code>, environment variables and cookies stay per user.</li>
+                    <li>Changes to built-in objects or libraries (<code>Array.prototype</code>, <code>JSON</code>, <code>Date</code>, chai plugins, a moment locale) affect later scripts on the same sandbox. Their tests can fail for no visible reason, or pass when they shouldn't.</li>
+                    <li>A script that leaks memory or breaks the sandbox affects other users until it is rebuilt (after any script error, or every 500 scripts).</li>
+                    <li>Results can differ from the Runner, where every script starts clean. If tests fail only with this on, turn it off.</li>
+                  </ul>
+                </details>
+              </div>
+            )}
+            <div className="text-xs text-muted -mt-1" data-testid="load-test-workers-note">
+              Workers: each one runs a share of the users on its own CPU core. Auto uses this machine's performance cores (about half the cores where that isn't known), fewer if other apps are busy. Maximum uses every core but one.
+            </div>
+            {!rateMode && (
+              <div className="text-xs text-muted -mt-1">Pause between runs: 0 sends the next run as soon as the last one finishes; 1,000–3,000 ms mimics people reading a page.</div>
+            )}
+
+            <details className="section" data-testid="load-test-pass-criteria">
+              <summary>Pass test if…</summary>
+              <div className="grid grid-cols-2 gap-3 mt-2">
+                <NumberField label="p95 response time below" value={p95Limit} min={1} onChange={(value) => setConfig({ p95Limit: value })} testId="load-test-p95-limit" suffix="ms" />
+                <NumberField label="Error rate below" value={errorRateLimit} step="0.1" onChange={(value) => setConfig({ errorRateLimit: value })} testId="load-test-error-limit" suffix="%" />
+              </div>
+            </details>
+
+          </fieldset>
+
+          <div className="run-order-column flex flex-col gap-3 min-w-0">
+            <GroupTabs
+              groups={groups}
+              activeId={activeGroup.id}
+              users={Math.max(1, Number(vus) || 1)}
+              disabled={isActive}
+              onSelect={(id) => setConfig({ activeGroupId: id })}
+              onAdd={addGroup}
+              onRename={(name) => updateActiveGroup({ name })}
+              onShare={(share) => updateActiveGroup({ share: share === '' ? '' : Math.max(0, Math.min(100, Math.round(Number(share) || 0))) })}
+              onDuplicate={duplicateGroup}
+              onDelete={deleteGroup}
+              onBalance={() => updateGroups(withEvenShares(groups))}
+            />
+            <RunOrderPanel
+              requests={requests}
+              excludedUids={excludedItemUids}
+              disabled={isActive}
+              onToggle={toggleRequest}
+              onToggleAll={toggleAll}
+              onMove={moveRequest}
+              onReset={resetOrder}
+              setupUids={setupUids}
+              teardownUids={teardownUids}
+              setupScope={setupScope}
+              onChangeSetup={(uids) => updateActiveGroup({ setupItemUids: uids })}
+              onChangeTeardown={(uids) => updateActiveGroup({ teardownItemUids: uids })}
+              onChangeSetupScope={(value) => updateActiveGroup({ setupScope: value })}
+            />
           </div>
-          {!rateMode && (
-            <div className="text-xs text-muted -mt-1">Pause between runs: 0 sends the next run as soon as the last one finishes; 1,000–3,000 ms mimics people reading a page.</div>
-          )}
-
-          <details className="section" data-testid="load-test-pass-criteria">
-            <summary>Pass test if…</summary>
-            <div className="grid grid-cols-2 gap-3 mt-2">
-              <NumberField label="p95 response time below" value={p95Limit} min={1} onChange={(value) => setConfig({ p95Limit: value })} testId="load-test-p95-limit" suffix="ms" />
-              <NumberField label="Error rate below" value={errorRateLimit} step="0.1" onChange={(value) => setConfig({ errorRateLimit: value })} testId="load-test-error-limit" suffix="%" />
-            </div>
-          </details>
-
-        </fieldset>
-
-        <div className="flex flex-col gap-3 min-w-0">
-          <GroupTabs
-            groups={groups}
-            activeId={activeGroup.id}
-            users={Math.max(1, Number(vus) || 1)}
-            disabled={isActive}
-            onSelect={(id) => setConfig({ activeGroupId: id })}
-            onAdd={addGroup}
-            onRename={(name) => updateActiveGroup({ name })}
-            onShare={(share) => updateActiveGroup({ share: share === '' ? '' : Math.max(0, Math.min(100, Math.round(Number(share) || 0))) })}
-            onDuplicate={duplicateGroup}
-            onDelete={deleteGroup}
-            onBalance={() => updateGroups(withEvenShares(groups))}
-          />
-          <RunOrderPanel
-            requests={requests}
-            excludedUids={excludedItemUids}
-            disabled={isActive}
-            onToggle={toggleRequest}
-            onToggleAll={toggleAll}
-            onMove={moveRequest}
-            onReset={resetOrder}
-            setupUids={setupUids}
-            teardownUids={teardownUids}
-            setupScope={setupScope}
-            onChangeSetup={(uids) => updateActiveGroup({ setupItemUids: uids })}
-            onChangeTeardown={(uids) => updateActiveGroup({ teardownItemUids: uids })}
-            onChangeSetupScope={(value) => updateActiveGroup({ setupScope: value })}
-          />
         </div>
-      </div>
 
-      {status === 'failed' && loadTest?.error && (
+      )}
+
+      {showRun && status === 'failed' && loadTest?.error && (
         <div className="text-fail text-sm" data-testid="load-test-error">{loadTest.error}</div>
       )}
 
-      {status !== 'idle' && (
+      {showRun && (
         <>
-          <RunSummary status={status} phase={loadTest?.phase} report={report} progress={progress} collectionName={collection.name} timeline={timeline} onStop={handleStop} />
+          <RunSummary status={status} phase={loadTest?.phase} report={report} progress={progress} collectionName={collection.name} runName={runTitle} timeline={timeline} onStop={handleStop} />
           {runInfo && (
-            <div className="text-xs text-muted" data-testid="load-test-run-info">
+            <details className="run-settings text-xs text-muted" data-testid="load-test-run-info">
+              <summary>Run settings</summary>
               {runInfo.mode === 'quick' ? 'Scripts and tests off' : 'Scripts and tests on'}
               {runInfo.groups?.length ? ` · groups: ${runInfo.groups.map((group) => `${group.name} ${group.share}%`).join(', ')}` : `: ${runInfo.items.join(' → ')}`}
               {runInfo.setup?.length > 0 && ` · setup ${runInfo.setupScope === 'user' ? 'per user' : 'once'}: ${runInfo.setup.join(' → ')}`}
               {runInfo.teardown?.length > 0 && ` · teardown ${runInfo.setupScope === 'user' ? 'per user' : 'once'}: ${runInfo.teardown.join(' → ')}`}
-            </div>
+            </details>
           )}
           <LoadTestCharts
             timeline={timeline}
             requestNames={report?.byRequest?.map((row) => row.name) || runInfo?.items || []}
             startedAt={report?.startedAt || loadTest?.startedAt || null}
           />
+          <TimingBreakdown totals={report?.totals || progress?.totals} rows={report?.byRequest || progress?.byRequest} />
           <RequestTable rows={report?.byRequest || progress?.byRequest} />
           {(report?.warnings || progress?.warnings || []).filter((warning) => !warning.includes('was saturated')).length > 0 && (
             <ul className="warning text-xs list-disc pl-4" data-testid="load-test-warnings">

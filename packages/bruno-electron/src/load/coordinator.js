@@ -270,6 +270,8 @@ const createCoordinator = ({ spec, send, workerScript = path.join(__dirname, 'wo
     return {
       mode: spec.mode,
       profile: spec.profile,
+      // How the run was set up, so exported runs can be compared fairly.
+      settings: { thinkTimeMs: spec.thinkTimeMs || 0, sharedSandbox: Boolean(spec.sharedSandbox), maxWorkers: spec.maxWorkers ?? 'auto', cpuLimit },
       startedAt: startAt,
       durationSec,
       stoppedEarly: stopRequested,

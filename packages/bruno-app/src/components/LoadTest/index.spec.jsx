@@ -7,11 +7,22 @@ import { ThemeProvider } from 'providers/Theme';
 import { DndProvider } from 'react-dnd';
 import { HTML5Backend } from 'react-dnd-html5-backend';
 import loadTestsReducer, { loadTestStarting, loadTestEventReceived } from 'providers/ReduxStore/slices/load-tests';
+import toast from 'react-hot-toast';
 import LoadTest from './index';
 
 const mockStartLoadTest = jest.fn();
 const mockStopLoadTest = jest.fn();
 const mockExportLoadTestReport = jest.fn();
+// uPlot draws on a canvas, which jsdom doesn't have: record what each chart was asked to draw.
+const mockPlots = [];
+jest.mock('uplot', () => jest.fn().mockImplementation((options, data, target) => {
+  const plot = { options, data, target, setData: jest.fn((next) => { plot.data = next; }), setSize: jest.fn(), destroy: jest.fn(() => { plot.destroyed = true; }) };
+  mockPlots.push(plot);
+  return plot;
+}));
+const livePlot = (testId) => mockPlots.filter((plot) => !plot.destroyed).find((plot) => plot.target.closest(`[data-testid="${testId}"]`));
+const seriesLabels = (plot) => plot.options.series.slice(1).map((series) => series.label);
+
 jest.mock('providers/ReduxStore/slices/load-tests-actions', () => ({
   startLoadTest: (...args) => mockStartLoadTest(...args),
   stopLoadTest: (...args) => mockStopLoadTest(...args),
@@ -104,6 +115,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  mockPlots.length = 0;
   mockStartLoadTest.mockReset();
   mockStopLoadTest.mockReset();
   mockStartLoadTest.mockImplementation(({ collectionUid }) => (dispatch) => {
@@ -263,21 +275,27 @@ describe('LoadTest', () => {
     fireEvent.click(screen.getByTestId('load-test-columns-p99'));
     expect(loginRow.querySelector('[data-testid="load-test-cell-p99"]')).toHaveTextContent('180');
 
-    // One chart: requests/s, response time, error %, users on by default; CPU and memory off.
-    expect(screen.getByTestId('load-test-series-rps')).toBeInTheDocument();
-    expect(screen.getByTestId('load-test-series-latency')).toBeInTheDocument();
-    expect(screen.getByTestId('load-test-series-errors')).toBeInTheDocument();
-    expect(screen.queryByTestId('load-test-series-cpu')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('load-test-legend-cpu'));
-    expect(screen.getByTestId('load-test-series-cpu')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('load-test-legend-rps'));
-    expect(screen.queryByTestId('load-test-series-rps')).not.toBeInTheDocument();
-    expect(screen.getByTestId('load-test-legend-latency')).toHaveTextContent('Avg. response');
-    choose('load-test-chart-metric', 'p99');
-    expect(screen.getByTestId('load-test-legend-latency')).toHaveTextContent('99th percentile');
+    // One chart: requests/s and failed/s as areas, P95, users, CPU and memory drawn; the other
+    // response-time percentiles and error % are in the legend, off until ticked.
+    const overview = livePlot('load-test-chart-overview');
+    expect(mockPlots.filter((plot) => !plot.destroyed)).toHaveLength(1);
+    expect(seriesLabels(overview)).toEqual(['Requests/s', 'Failed/s', 'Avg. response', 'P90', 'P95', 'P99', 'Virtual users', 'Error %', 'CPU %', 'Memory %']);
+    expect(overview.options.series.slice(1).filter((series) => series.show).map((series) => series.label))
+      .toEqual(['Requests/s', 'Failed/s', 'P95', 'Virtual users', 'CPU %', 'Memory %']);
+    expect(overview.options.series[1].fill).toBeTruthy();
+    // Values show in a tooltip at the cursor; the legend only ticks series on and off.
+    expect(overview.options.legend.live).toBe(false);
+    expect(overview.options.plugins).toHaveLength(1);
+    expect(overview.data[1]).toEqual([20, 18]);
+    expect(overview.data[2][1]).toBeCloseTo(0.9);
+    expect(overview.data[5]).toEqual([120, 130]);
+    expect(overview.data[8]).toEqual([0, 5]);
+
+    // The request filter rescopes the data without rebuilding the chart (legend ticks stay).
+    choose('load-test-chart-request', 'login');
+    expect(livePlot('load-test-chart-overview')).toBe(overview);
+    expect(overview.setData).toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('load-test-chart-reset'));
-    expect(screen.getByTestId('load-test-legend-latency')).toHaveTextContent('Avg. response');
-    expect(screen.getByTestId('load-test-series-rps')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('load-test-chart-table-toggle'));
     expect(screen.getByTestId('load-test-chart-table')).toHaveTextContent('5');
@@ -379,11 +397,163 @@ describe('LoadTest', () => {
       });
     });
 
+    // Reopens on the run screen; the settings are one click away.
     renderLoadTest();
-    expect(screen.getByTestId('load-test-vus')).toHaveValue(40);
     expect(screen.getByTestId('load-test-status')).toHaveTextContent('Running');
     expect(screen.getByTestId('load-test-requests')).toHaveTextContent('77');
     expect(screen.getByTestId('load-test-stop')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('load-test-breadcrumb-setup'));
+    expect(screen.getByTestId('load-test-vus')).toHaveValue(40);
+  });
+
+  it('opens a run on its own screen, with a breadcrumb back to the setup', async () => {
+    renderLoadTest();
+    expect(screen.getByTestId('load-test-breadcrumb')).toHaveTextContent('Load test');
+    expect(screen.queryByTestId('load-test-open-run')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('load-test-start'));
+    await waitFor(() => expect(mockStartLoadTest).toHaveBeenCalled());
+    act(() => {
+      emitLoadTestEvent({ runUid: 'run-1', type: 'started' });
+      emitLoadTestEvent({
+        runUid: 'run-1', type: 'progress', elapsedSec: 12, durationSec: 60, activeVirtualUsers: 5,
+        totals: { count: 10, rps: 1, failed: 0, errorRate: 0, checksFailed: 0, latency: { p95: 50 } },
+        latest: { second: 11, rps: 1, p95: 50 }, warnings: []
+      });
+    });
+
+    // The run screen: breadcrumb and results, no setup form.
+    expect(screen.getByTestId('load-test-breadcrumb')).toHaveTextContent('Load test');
+    expect(screen.getByTestId('load-test-breadcrumb-run')).toHaveTextContent('Run 1');
+    expect(screen.getByTestId('load-test-stats')).toBeInTheDocument();
+    expect(screen.queryByTestId('load-test-vus')).not.toBeInTheDocument();
+
+    // Back to the setup while it runs: the run keeps going and is linked from there.
+    fireEvent.click(screen.getByTestId('load-test-breadcrumb-setup'));
+    expect(screen.getByTestId('load-test-vus')).toBeInTheDocument();
+    expect(screen.queryByTestId('load-test-stats')).not.toBeInTheDocument();
+    // The run stays in the breadcrumb: Load test › Run 1 running 0:12.
+    expect(screen.getByTestId('load-test-breadcrumb')).toContainElement(screen.getByTestId('load-test-open-run'));
+    expect(screen.getByTestId('load-test-open-run')).toHaveTextContent('Run 1 running 0:12');
+    fireEvent.click(screen.getByTestId('load-test-open-run'));
+    expect(screen.getByTestId('load-test-stats')).toBeInTheDocument();
+
+    // Finished: Edit setup goes back; Run again starts Run 2 on the run screen.
+    act(() => emitLoadTestEvent({ runUid: 'run-1', type: 'complete', report }));
+    fireEvent.click(screen.getByTestId('load-test-edit-setup'));
+    expect(screen.getByTestId('load-test-open-run')).toHaveTextContent('Run 1 failed');
+    fireEvent.click(screen.getByTestId('load-test-open-run'));
+    fireEvent.click(screen.getByTestId('load-test-start'));
+    await waitFor(() => expect(mockStartLoadTest).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('load-test-breadcrumb-run')).toHaveTextContent('Run 2');
+  });
+
+  it('shows where the time goes, overall and per request', async () => {
+    renderLoadTest();
+    fireEvent.click(screen.getByTestId('load-test-start'));
+    await waitFor(() => expect(mockStartLoadTest).toHaveBeenCalled());
+    const phases = { blocked: 0.02, dns: 0, connect: 1.5, tls: 0, sending: 0.03, waiting: 42, receiving: 0.4 };
+    act(() => emitLoadTestEvent({
+      runUid: 'run-1',
+      type: 'complete',
+      report: {
+        ...report,
+        totals: { ...report.totals, phases },
+        byRequest: [{ ...report.byRequest[0], phases: { ...phases, waiting: 80 } }, { ...report.byRequest[0], name: 'no response', phases: null }]
+      }
+    }));
+
+    expect(screen.getByTestId('load-test-phase-waiting')).toHaveTextContent('Waiting 42 ms');
+    expect(screen.getByTestId('load-test-phase-connect')).toHaveTextContent('Connect 1.5 ms');
+    expect(screen.getByTestId('load-test-phase-sending')).toHaveTextContent('0.03 ms');
+    // One row per request that got a response.
+    expect(screen.getAllByTestId('load-test-timings-row')).toHaveLength(1);
+    expect(screen.getByTestId('load-test-timings')).toHaveTextContent('82 ms');
+  });
+
+  it('hides the timing breakdown when no request was timed', async () => {
+    renderLoadTest();
+    fireEvent.click(screen.getByTestId('load-test-start'));
+    await waitFor(() => expect(mockStartLoadTest).toHaveBeenCalled());
+    act(() => emitLoadTestEvent({ runUid: 'run-1', type: 'complete', report }));
+    expect(screen.queryByTestId('load-test-timings')).not.toBeInTheDocument();
+  });
+
+  it('compares the finished run with an exported run file', async () => {
+    renderLoadTest();
+    fireEvent.click(screen.getByTestId('load-test-start'));
+    await waitFor(() => expect(mockStartLoadTest).toHaveBeenCalled());
+    act(() => emitLoadTestEvent({ runUid: 'run-1', type: 'complete', report: { ...report, startedAt: 1000 } }));
+
+    // Compare opens with this run as B.
+    fireEvent.click(screen.getByTestId('load-test-open-compare'));
+    expect(screen.getByTestId('load-test-breadcrumb')).toHaveTextContent('Compare runs');
+    expect(screen.getByTestId('load-test-compare-label-b')).toHaveTextContent('Run 1');
+    expect(screen.getByTestId('load-test-compare-empty')).toBeInTheDocument();
+
+    // A bad file is refused; an exported run becomes A.
+    fireEvent.change(screen.getByTestId('load-test-compare-file-a'), { target: { files: [new File(['{"nope":1}'], 'other.json')] } });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Bruno load-test export')));
+    const baseline = { ...report, collection: 'Shop', runName: 'Before fix', startedAt: 500, totals: { ...report.totals, rps: 10, latency: { ...report.totals.latency, p95: 240 } } };
+    fireEvent.change(screen.getByTestId('load-test-compare-file-a'), { target: { files: [new File([JSON.stringify(baseline)], 'before.json')] } });
+    await waitFor(() => expect(screen.getByTestId('load-test-compare-label-a')).toHaveTextContent('Before fix'));
+
+    expect(screen.getByTestId('load-test-compare-metric-rps')).toHaveTextContent('10.020.0+10 (+100%)');
+    expect(screen.getByTestId('load-test-compare-metric-p95')).toHaveTextContent('240 ms120 ms−120 ms (−50%)');
+    expect(screen.getAllByTestId('load-test-compare-request-row')).toHaveLength(1);
+    expect(livePlot('load-test-compare-chart').options.series.slice(1).map((series) => series.label))
+      .toEqual(['Requests/s · B', 'Requests/s · A', 'P95 · B', 'P95 · A', 'Error % · B', 'Error % · A']);
+
+    // Swap puts the file in B; the breadcrumb goes back to the setup.
+    fireEvent.click(screen.getByTestId('load-test-compare-swap'));
+    expect(screen.getByTestId('load-test-compare-label-b')).toHaveTextContent('Before fix');
+    fireEvent.click(screen.getByTestId('load-test-breadcrumb-setup'));
+    expect(screen.getByTestId('load-test-vus')).toBeInTheDocument();
+  });
+
+  it('compares two files without a run', async () => {
+    renderLoadTest();
+    fireEvent.click(screen.getByTestId('load-test-open-compare'));
+    expect(screen.queryByTestId('load-test-compare-current-a')).not.toBeInTheDocument();
+    const file = (name, rps, thinkTimeMs) => new File([JSON.stringify({ ...report, settings: { thinkTimeMs, sharedSandbox: false }, totals: { ...report.totals, rps } })], `${name}.json`);
+    fireEvent.change(screen.getByTestId('load-test-compare-file-a'), { target: { files: [file('monday', 20, 0)] } });
+    fireEvent.change(screen.getByTestId('load-test-compare-file-b'), { target: { files: [file('tuesday', 20, 1000)] } });
+    await waitFor(() => expect(screen.getByTestId('load-test-compare-summary')).toBeInTheDocument());
+    expect(screen.getByTestId('load-test-compare-label-a')).toHaveTextContent('monday');
+    expect(screen.getByTestId('load-test-compare-metric-rps')).toHaveTextContent('same');
+    expect(screen.getByTestId('load-test-compare-differences')).toHaveTextContent('Pause between runs');
+  });
+
+  it('renames the run from the breadcrumb', async () => {
+    renderLoadTest();
+    fireEvent.click(screen.getByTestId('load-test-start'));
+    await waitFor(() => expect(mockStartLoadTest).toHaveBeenCalled());
+    act(() => emitLoadTestEvent({ runUid: 'run-1', type: 'complete', report }));
+
+    fireEvent.click(screen.getByTestId('load-test-rename-run'));
+    const input = screen.getByTestId('load-test-run-name-input');
+    expect(input).toHaveValue('Run 1');
+    fireEvent.change(input, { target: { value: '  Black Friday spike ' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.getByTestId('load-test-breadcrumb-run')).toHaveTextContent('Black Friday spike');
+
+    // Escape cancels; the setup screen's link uses the name.
+    fireEvent.doubleClick(screen.getByTestId('load-test-breadcrumb-run'));
+    fireEvent.change(screen.getByTestId('load-test-run-name-input'), { target: { value: 'oops' } });
+    fireEvent.keyDown(screen.getByTestId('load-test-run-name-input'), { key: 'Escape' });
+    expect(screen.getByTestId('load-test-breadcrumb-run')).toHaveTextContent('Black Friday spike');
+    fireEvent.click(screen.getByTestId('load-test-edit-setup'));
+    expect(screen.getByTestId('load-test-open-run')).toHaveTextContent('Black Friday spike failed');
+
+    // An empty name goes back to the number; a new run starts unnamed.
+    fireEvent.click(screen.getByTestId('load-test-open-run'));
+    fireEvent.click(screen.getByTestId('load-test-rename-run'));
+    fireEvent.change(screen.getByTestId('load-test-run-name-input'), { target: { value: '' } });
+    fireEvent.blur(screen.getByTestId('load-test-run-name-input'));
+    expect(screen.getByTestId('load-test-breadcrumb-run')).toHaveTextContent('Run 1');
+    fireEvent.click(screen.getByTestId('load-test-start'));
+    await waitFor(() => expect(mockStartLoadTest).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('load-test-breadcrumb-run')).toHaveTextContent('Run 2');
   });
 
   it('reports a burst that finishes within a second', async () => {
@@ -462,6 +632,8 @@ describe('LoadTest', () => {
     expect(mockStartLoadTest.mock.calls[0][0].config.sharedSandbox).toBe(true);
 
     // Without scripts there is nothing to share.
+    act(() => emitLoadTestEvent({ runUid: 'run-1', type: 'complete', report }));
+    fireEvent.click(screen.getByTestId('load-test-edit-setup'));
     fireEvent.click(screen.getByTestId('load-test-scripts'));
     expect(screen.queryByTestId('load-test-shared-sandbox')).not.toBeInTheDocument();
   });

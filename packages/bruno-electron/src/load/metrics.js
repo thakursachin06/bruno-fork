@@ -6,6 +6,9 @@
  * error, failed checks (assertions/tests), or interruption by the run stopping.
  */
 const { createHistogram, record, merge, summarize } = require('./histogram');
+const { PHASES } = require('./request-timings');
+
+const createPhaseTotals = () => Object.fromEntries(PHASES.map((phase) => [phase, 0]));
 
 const createRequestStats = () => ({
   latency: createHistogram(),
@@ -19,7 +22,10 @@ const createRequestStats = () => ({
   failedCheckRequests: 0,
   interrupted: 0,
   statuses: {},
-  errorSamples: {}
+  errorSamples: {},
+  // Summed time per phase (see request-timings.js) over `timedCount` requests, for averages.
+  phases: createPhaseTotals(),
+  timedCount: 0
 });
 
 const createInterval = () => ({
@@ -64,6 +70,10 @@ const recordRequest = (interval, name, result) => {
   stats.count += 1;
   if (typeof result.durationMs === 'number') record(stats.latency, result.durationMs);
   if (result.status) stats.statuses[result.status] = (stats.statuses[result.status] || 0) + 1;
+  if (result.timings) {
+    for (const phase of PHASES) stats.phases[phase] += result.timings[phase] || 0;
+    stats.timedCount += 1;
+  }
   if (result.errorKind === 'transport') {
     stats.transportErrors += 1;
     recordErrorSample(stats, 'Transport', result.code ? `${result.code} ${result.error}` : result.error);
@@ -92,6 +102,11 @@ const mergeRequestStats = (target, source) => {
   target.checksFailed += source.checksFailed;
   target.failedCheckRequests += source.failedCheckRequests || 0;
   target.interrupted += source.interrupted;
+  if (source.phases) {
+    target.phases = target.phases || createPhaseTotals();
+    for (const phase of PHASES) target.phases[phase] += source.phases[phase] || 0;
+    target.timedCount = (target.timedCount || 0) + (source.timedCount || 0);
+  }
   for (const [status, count] of Object.entries(source.statuses)) {
     target.statuses[status] = (target.statuses[status] || 0) + count;
   }
@@ -138,6 +153,10 @@ const summarizeRequestStats = (stats, durationSec) => ({
   failureRate: stats.count ? stats.failedCheckRequests / stats.count : 0,
   interrupted: stats.interrupted,
   statuses: stats.statuses,
+  // Average ms per phase, over the requests that got a response; null when none did.
+  phases: stats.timedCount
+    ? Object.fromEntries(PHASES.map((phase) => [phase, stats.phases[phase] / stats.timedCount]))
+    : null,
   errors: Object.entries(stats.errorSamples)
     .map(([message, count]) => ({ message, count }))
     .sort((a, b) => b.count - a.count)

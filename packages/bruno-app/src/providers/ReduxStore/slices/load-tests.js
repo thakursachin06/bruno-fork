@@ -42,6 +42,14 @@ export const DEFAULT_LOAD_TEST_CONFIG = {
 const createRunState = () => ({
   config: { ...DEFAULT_LOAD_TEST_CONFIG },
   runUid: null,
+  // Which screen the Load Test tab shows: the setup, the run (opened on start), or a comparison.
+  view: 'setup',
+  // The two runs being compared: { label, source: 'run' | 'file', fileName?, report } or null.
+  compare: { a: null, b: null },
+  // Runs started for this collection in this session, for the breadcrumb ("Run 3").
+  runNumber: 0,
+  // A name the user gave the current run; null shows "Run <number>".
+  runName: null,
   status: 'idle', // idle → starting → running → stopping → done | failed
   progress: null,
   timeline: [],
@@ -76,6 +84,9 @@ export const loadTestsSlice = createSlice({
       const { collectionUid, runUid } = action.payload;
       const run = ensureRun(state, collectionUid);
       run.runUid = runUid;
+      run.view = 'run';
+      run.runNumber = (run.runNumber || 0) + 1;
+      run.runName = null;
       run.status = 'starting';
       run.phase = null;
       run.startedAt = null;
@@ -84,6 +95,25 @@ export const loadTestsSlice = createSlice({
       run.report = null;
       run.runInfo = null;
       run.error = null;
+    },
+    setLoadTestView: (state, action) => {
+      const { collectionUid, view } = action.payload;
+      ensureRun(state, collectionUid).view = ['run', 'compare'].includes(view) ? view : 'setup';
+    },
+    setCompareRun: (state, action) => {
+      const { collectionUid, slot, run } = action.payload;
+      const entry = ensureRun(state, collectionUid);
+      entry.compare = { a: null, b: null, ...(entry.compare || {}), [slot === 'a' ? 'a' : 'b']: run || null };
+    },
+    swapCompareRuns: (state, action) => {
+      const entry = ensureRun(state, action.payload.collectionUid);
+      const { a = null, b = null } = entry.compare || {};
+      entry.compare = { a: b, b: a };
+    },
+    renameLoadTestRun: (state, action) => {
+      const { collectionUid, name } = action.payload;
+      const trimmed = String(name ?? '').trim();
+      ensureRun(state, collectionUid).runName = trimmed || null;
     },
     loadTestAccepted: (state, action) => {
       const run = findRunByUid(state, action.payload.runUid);
@@ -157,6 +187,10 @@ export const loadTestsSlice = createSlice({
 
 export const {
   updateLoadTestConfig,
+  setLoadTestView,
+  setCompareRun,
+  swapCompareRuns,
+  renameLoadTestRun,
   loadTestStarting,
   loadTestAccepted,
   loadTestStopping,

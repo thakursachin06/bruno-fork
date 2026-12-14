@@ -43,7 +43,7 @@ export const machineLimit = ({ timeline = [], machine }) => {
 const Metric = ({ label, info, value, className = '', testId }) => (
   <div className="summary-metric" data-testid={testId}>
     <div className="summary-label">
-      {label}
+      <span className="summary-label-text" title={label}>{label}</span>
       <span className="summary-info" title={info} aria-label={info}><IconInfoCircle size={13} strokeWidth={1.5} /></span>
     </div>
     <div className={`summary-value ${className}`}>{value}</div>
@@ -61,7 +61,7 @@ const formatElapsed = (report, progress) => {
  * The run at a glance: a status line (state, time, users, pass/fail, export)
  * above one row of headline numbers, like Postman's summary bar.
  */
-const RunSummary = ({ status, phase, report, progress, collectionName, timeline = [], onStop }) => {
+const RunSummary = ({ status, phase, report, progress, collectionName, runName, timeline = [], onStop }) => {
   const dispatch = useDispatch();
   const totals = report?.totals || progress?.totals;
   const machine = report?.machine || progress?.machine;
@@ -90,7 +90,7 @@ const RunSummary = ({ status, phase, report, progress, collectionName, timeline 
       dispatch(exportLoadTestReport({
         extension: format.extension,
         fileName: `${exportFileBaseName(report, collectionName)}${format.suffix || ''}`,
-        content: format.build(report, { collectionName })
+        content: format.build(report, { collectionName, runName })
       }))
         .then((result) => {
           if (result?.filePath) toast.success(`Saved ${format.label} report`);
@@ -156,17 +156,17 @@ const RunSummary = ({ status, phase, report, progress, collectionName, timeline 
       )}
 
       <div className="summary-bar">
-        <Metric label="Total requests sent" info="Requests sent during the test, excluding setup and teardown." value={formatNumber(totals?.count ?? 0)} testId="load-test-requests" />
-        <Metric label="Requests/second" info="Average requests completed per second." value={formatNumber(totals?.rps, 2)} testId="load-test-rps" />
-        <Metric label="Avg. response time" info="Mean time from sending a request to receiving the full response." value={formatMs(latency.mean)} testId="load-test-avg" />
-        <Metric label="Time on this machine" info="Average time per request spent on this machine outside the network round trip: preparing the request, running its scripts and tests, and waiting for the CPU. High values mean this machine, not the server, is slowing users down." value={formatMs(clientMs)} className={limit.limited ? 'warning' : ''} testId="load-test-client-time" />
+        <Metric label="Requests sent" info="Requests sent during the test, excluding setup and teardown." value={formatNumber(totals?.count ?? 0)} testId="load-test-requests" />
+        <Metric label="Requests/s" info="Average requests completed per second." value={formatNumber(totals?.rps, 2)} testId="load-test-rps" />
+        <Metric label="Avg. response" info="Mean time from sending a request to receiving the full response." value={formatMs(latency.mean)} testId="load-test-avg" />
+        <Metric label="On this machine" info="Average time per request spent on this machine outside the network round trip: preparing the request, running its scripts and tests, and waiting for the CPU. High values mean this machine, not the server, is slowing users down." value={formatMs(clientMs)} className={limit.limited ? 'warning' : ''} testId="load-test-client-time" />
         <Metric label="P90" info="90% of requests were faster than this." value={formatMs(latency.p90)} testId="load-test-p90" />
         <Metric label="P95" info="95% of requests were faster than this." value={formatMs(latency.p95)} testId="load-test-p95" />
         <Metric label="P99" info="99% of requests were faster than this." value={formatMs(latency.p99)} testId="load-test-p99" />
         <Metric label="Error %" info="Requests that failed: HTTP 4xx/5xx, timeouts, connection or TLS failures, or script errors." value={formatPercent(errorRate)} className={errorRate ? 'text-fail' : 'text-pass'} testId="load-test-error-rate" />
         <Metric label="Failure %" info="Requests with at least one failed assertion or test." value={formatPercent(failureRate)} className={failureRate ? 'text-fail' : 'text-pass'} testId="load-test-failure-rate" />
-        <Metric label="Peak CPU %" info="Highest CPU use of this machine's load generator. Near 100% means the results include delay from this machine." value={machine ? `${formatNumber(Math.max(limit.peakCpu, 0), 1)} %` : '–'} className={limit.overCpu ? 'warning' : ''} testId="load-test-cpu" />
-        <Metric label="Peak Memory %" info="Highest memory use of the load generator, as a share of this machine's memory." value={machine?.peakMemoryPercent !== undefined ? `${formatNumber(machine.peakMemoryPercent, 1)} %` : '–'} testId="load-test-memory" />
+        <Metric label="Peak CPU" info="Highest CPU use of this machine's load generator. Near 100% means the results include delay from this machine." value={machine ? `${formatNumber(Math.max(limit.peakCpu, 0), 1)} %` : '–'} className={limit.overCpu ? 'warning' : ''} testId="load-test-cpu" />
+        <Metric label="Peak memory" info="Highest memory use of the load generator, as a share of this machine's memory." value={machine?.peakMemoryPercent !== undefined ? `${formatNumber(machine.peakMemoryPercent, 1)} %` : '–'} testId="load-test-memory" />
       </div>
     </div>
   );

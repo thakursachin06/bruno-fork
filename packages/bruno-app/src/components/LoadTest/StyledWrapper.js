@@ -46,7 +46,8 @@ const StyledWrapper = styled.div`
     color: ${(props) => props.theme.status.warning.text};
   }
 
-  table {
+  /* Our tables; uPlot's legend is a table too and keeps its own look. */
+  table:not(.u-legend) {
     width: 100%;
     border-collapse: collapse;
     font-size: ${(props) => props.theme.font.size.sm};
@@ -55,7 +56,16 @@ const StyledWrapper = styled.div`
     td {
       padding: 0.35rem 0.5rem;
       text-align: right;
+    }
+
+    th {
       border-bottom: 1px solid ${(props) => props.theme.border.border1};
+    }
+
+    /* Striped rows (k6-style) instead of row lines. surface0 is #f1f1f1 on white in light themes and
+       a visible step above the background in dark ones (table.striped is nearly the dark background). */
+    tbody tr:not(.group-row):nth-child(even) {
+      background-color: ${(props) => props.theme.background?.surface0 || props.theme.table.striped};
     }
 
     th:first-child,
@@ -183,11 +193,247 @@ const StyledWrapper = styled.div`
     stroke: ${(props) => props.theme.border.border1};
   }
 
+  .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: ${(props) => props.theme.font.size.md};
+    min-width: 0;
+
+    .breadcrumb-link {
+      color: ${(props) => props.theme.colors.text.muted};
+
+      &:hover {
+        color: ${(props) => props.theme.textLink};
+        text-decoration: underline;
+      }
+    }
+
+    .breadcrumb-separator {
+      color: ${(props) => props.theme.colors.text.muted};
+      flex-shrink: 0;
+    }
+
+    .breadcrumb-current {
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .breadcrumb-rename {
+      display: inline-flex;
+      padding: 0.125rem;
+      border-radius: ${(props) => props.theme.border.radius.sm};
+      color: ${(props) => props.theme.colors.text.muted};
+
+      &:hover {
+        color: ${(props) => props.theme.textLink};
+      }
+    }
+
+    .breadcrumb-input {
+      font-size: ${(props) => props.theme.font.size.base};
+      width: 16rem;
+      max-width: 100%;
+    }
+  }
+
+  .run-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: ${(props) => props.theme.font.size.sm};
+    color: ${(props) => props.theme.textLink};
+    white-space: nowrap;
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    .run-link-dot {
+      width: 0.5rem;
+      height: 0.5rem;
+      border-radius: 50%;
+      background-color: ${(props) => props.theme.colors.text.green};
+    }
+  }
+
+  .timing-breakdown {
+    font-size: ${(props) => props.theme.font.size.sm};
+
+    .phase-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      font-size: ${(props) => props.theme.font.size.xs};
+      color: ${(props) => props.theme.colors.text.muted};
+      cursor: help;
+    }
+
+    .phase-legend-value {
+      color: ${(props) => props.theme.text};
+      font-variant-numeric: tabular-nums;
+    }
+
+    .phase-swatch {
+      width: 0.625rem;
+      height: 0.625rem;
+      border-radius: 2px;
+    }
+
+    .phase-rows {
+      display: grid;
+      grid-template-columns: minmax(8rem, 16rem) 1fr auto;
+      gap: 0.375rem 0.75rem;
+      align-items: center;
+    }
+
+    .phase-row {
+      display: contents;
+    }
+
+    .phase-row-total .phase-name {
+      font-weight: 500;
+    }
+
+    .phase-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .phase-total {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .phase-track {
+      height: 0.75rem;
+      border-radius: 2px;
+      background: ${(props) => props.theme.sidebar?.bg || 'transparent'};
+    }
+
+    .phase-bar {
+      display: flex;
+      height: 100%;
+      min-width: 2px;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .phase-segment {
+      height: 100%;
+      min-width: 1px;
+    }
+
+    /* Waiting (the server) shares the response-time blue; network set-up phases are cool, local ones warm. */
+    .phase-blocked { background-color: #b0b0b0; }
+    .phase-dns { background-color: #9b8be0; }
+    .phase-connect { background-color: #5bbfb3; }
+    .phase-tls { background-color: #3d9fd1; }
+    .phase-sending { background-color: #d4a237; }
+    .phase-waiting { background-color: #4a86e8; }
+    .phase-receiving { background-color: #6abf69; }
+  }
+
+  .compare-runs {
+    .compare-slots {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      gap: 0.75rem;
+      align-items: stretch;
+    }
+
+    .compare-slot {
+      padding: 0.75rem 1rem;
+      border: 1px solid ${(props) => props.theme.border.border1};
+      border-radius: ${(props) => props.theme.border.radius.base};
+      min-width: 0;
+    }
+
+    .compare-slot-title {
+      font-size: ${(props) => props.theme.font.size.xs};
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: ${(props) => props.theme.colors.text.muted};
+    }
+
+    .compare-clear,
+    .compare-swap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: ${(props) => props.theme.colors.text.muted};
+      border-radius: ${(props) => props.theme.border.radius.sm};
+
+      &:hover:not(:disabled) {
+        color: ${(props) => props.theme.textLink};
+      }
+
+      &:disabled {
+        opacity: 0.4;
+      }
+    }
+
+    .compare-swap {
+      align-self: center;
+      padding: 0.375rem;
+      border: 1px solid ${(props) => props.theme.border.border1};
+    }
+
+    .compare-table {
+      td:first-child {
+        white-space: nowrap;
+      }
+    }
+
+    .change {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .change-better { color: ${(props) => props.theme.colors.text.green}; }
+    .change-worse { color: ${(props) => props.theme.colors.text.danger}; }
+    .change-same,
+    .change-none { color: ${(props) => props.theme.colors.text.muted}; }
+
+    .compare-only,
+    .compare-differs {
+      margin-left: 0.5rem;
+      padding: 0 0.375rem;
+      border-radius: ${(props) => props.theme.border.radius.sm};
+      font-size: ${(props) => props.theme.font.size.xs};
+      color: ${(props) => props.theme.status.warning.text};
+      border: 1px solid currentColor;
+    }
+
+    .method {
+      font-size: ${(props) => props.theme.font.size.xs};
+      color: ${(props) => props.theme.colors.text.muted};
+    }
+
+    @media (max-width: 700px) {
+      .compare-slots {
+        grid-template-columns: 1fr;
+      }
+    }
+  }
+
+  .run-settings summary {
+    cursor: pointer;
+    width: fit-content;
+  }
+
+  /* Fills the tab's height, so the request list on the right can use all of it. */
   .load-test-columns {
+    flex: 1 0 auto;
     display: grid;
     grid-template-columns: minmax(320px, 3fr) minmax(280px, 2fr);
     gap: 1.25rem;
-    align-items: start;
+    align-items: stretch;
 
     @media (max-width: 900px) {
       grid-template-columns: 1fr;
@@ -195,7 +441,9 @@ const StyledWrapper = styled.div`
   }
 
   .run-order {
+    flex: 1;
     min-width: 0;
+    min-height: 0;
   }
 
   .run-order-header {
@@ -206,8 +454,11 @@ const StyledWrapper = styled.div`
     border-bottom: 1px solid ${(props) => props.theme.border.border1};
   }
 
+  /* Grows to the bottom of the tab; a zero basis keeps a long list from stretching the page
+     (it scrolls inside instead). Never shorter than 420px. */
   .runner-list {
-    height: 420px;
+    flex: 1 1 0;
+    min-height: 420px;
     border: 1px solid ${(props) => props.theme.border.border1};
     border-radius: ${(props) => props.theme.border.radius.base};
     overflow: hidden;
@@ -470,30 +721,50 @@ const StyledWrapper = styled.div`
     }
   }
 
+  /* All metrics on one line. Each column is as wide as its label when there's room;
+     when there isn't, labels truncate (full text in the tooltip) down to the value's
+     width, and only below that does the row scroll sideways. */
   .summary-bar {
     display: flex;
-    flex-wrap: wrap;
-    gap: 1.25rem 2.5rem;
+    gap: 1.25rem;
+    overflow-x: auto;
     padding: 0.875rem 1rem;
     border-radius: ${(props) => props.theme.border.radius.base};
     background: ${(props) => props.theme.sidebar?.bg || 'transparent'};
 
+    .summary-metric {
+      flex: 1 1 auto;
+      min-width: min-content;
+    }
+
+    /* Grid, not flex: the text column's minimum is 0, so a label never sets the column's minimum width. */
     .summary-label {
-      display: flex;
+      display: grid;
+      grid-template-columns: minmax(0, max-content) auto;
       align-items: center;
       gap: 0.25rem;
+      min-width: 0;
       font-size: ${(props) => props.theme.font.size.xs};
       color: ${(props) => props.theme.colors.text.muted};
     }
 
+    .summary-label-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .summary-info {
       display: inline-flex;
+      flex-shrink: 0;
       cursor: help;
     }
 
     .summary-value {
       font-size: 1.05rem;
       margin-top: 0.25rem;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
   }
 
@@ -504,127 +775,143 @@ const StyledWrapper = styled.div`
       border-radius: ${(props) => props.theme.border.radius.sm};
       background: ${(props) => props.theme.sidebar?.bg || 'transparent'};
     }
+  }
 
-    svg {
-      display: block;
+  /* Charts drawn by uPlot (TimeSeriesChart): card, title and the live legend under each chart. */
+  .ts-chart {
+    padding: 0.75rem 0.75rem 0.5rem;
+    border-radius: ${(props) => props.theme.border.radius.base};
+    border: 1px solid ${(props) => props.theme.border.border1};
+
+    .ts-chart-title {
+      font-size: ${(props) => props.theme.font.size.sm};
+      color: ${(props) => props.theme.colors.text.muted};
+    }
+
+    .ts-chart-plot {
+      min-width: 0;
+    }
+
+    .uplot {
+      font-family: inherit;
+      width: auto !important;
+    }
+
+    .u-legend {
+      font-size: ${(props) => props.theme.font.size.xs};
+      color: ${(props) => props.theme.colors.text.muted};
+      margin-top: 0.25rem;
+
+      .u-series {
+        padding: 0 0.5rem;
+        cursor: pointer;
+      }
+
+      .u-series > * {
+        padding: 0.125rem 0.125rem;
+      }
+
+      .u-label {
+        color: ${(props) => props.theme.colors.text.muted};
+      }
+
+      .u-value {
+        color: ${(props) => props.theme.text};
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* Each entry's marker is a checkbox in the series colour: ticked while the series is in
+         the chart, empty once the user clicks it off. */
+      .u-marker {
+        position: relative;
+        border-radius: 3px;
+        width: 0.875rem;
+        height: 0.875rem;
+        margin-right: 0.375rem;
+      }
+
+      .u-marker::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        top: 45%;
+        width: 0.25rem;
+        height: 0.5rem;
+        border: solid #fff;
+        border-width: 0 1.5px 1.5px 0;
+        transform: translate(-50%, -50%) rotate(45deg);
+      }
+
+      /* uPlot fades a hidden entry's whole row; keep the empty box clearly visible instead. */
+      .u-series.u-off,
+      .u-off > * {
+        opacity: 1;
+      }
+
+      .u-off .u-marker {
+        background: transparent !important;
+      }
+
+      .u-off .u-marker::after {
+        display: none;
+      }
+
+      .u-off .u-label,
+      .u-off .u-value {
+        opacity: 0.6;
+      }
+    }
+
+    .u-over {
       overflow: visible;
     }
 
-    text {
-      font-size: 11px;
-    }
-
-    .axis-line {
-      stroke: ${(props) => props.theme.border.border1};
-    }
-
-    .axis-time {
-      fill: ${(props) => props.theme.colors.text.muted};
-    }
-
-    .axis-percent {
-      fill: #c0392b;
-    }
-
-    .axis-ms {
-      fill: #3b6fd6;
-    }
-
-    .axis-rps {
-      fill: #b8902a;
-    }
-
-    .series-line {
-      stroke-width: 2;
-      stroke-linejoin: round;
-
-      &.dotted {
-        stroke-dasharray: 2 4;
-        stroke-linecap: round;
-      }
-    }
-
-    .series-rps { stroke: #d4a237; background-color: #d4a237; fill: #d4a237; }
-    .series-latency { stroke: #4a86e8; background-color: #4a86e8; fill: #4a86e8; }
-    .series-errors { stroke: #d9534f; background-color: #d9534f; fill: #d9534f; }
-    .series-users { stroke: #c8c8c8; background-color: #c8c8c8; fill: #c8c8c8; }
-    .series-cpu { stroke: #5bbfb3; background-color: #5bbfb3; fill: #5bbfb3; }
-    .series-memory { stroke: #9b8be0; background-color: #9b8be0; fill: #9b8be0; }
-
-    path.series-line {
-      fill: none;
-      background-color: transparent;
-    }
-
-    .crosshair {
-      stroke: ${(props) => props.theme.colors.text.muted};
-      stroke-width: 1;
-    }
-
-    .series-dot {
-      stroke: ${(props) => props.theme.bg};
-      stroke-width: 2;
-    }
-
-    .chart-tooltip {
+    .ts-tooltip {
       position: absolute;
-      min-width: 240px;
+      z-index: 10;
+      min-width: 13rem;
       padding: 0.5rem 0.75rem;
-      font-size: ${(props) => props.theme.font.size.sm};
       pointer-events: none;
-      border-radius: ${(props) => props.theme.border.radius.base};
-      border: 1px solid ${(props) => props.theme.border.border1};
+      font-size: ${(props) => props.theme.font.size.sm};
+      color: ${(props) => props.theme.text};
       background: ${(props) => props.theme.bg};
+      border: 1px solid ${(props) => props.theme.border.border1};
+      border-radius: ${(props) => props.theme.border.radius.base};
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-
-      .tooltip-title {
-        font-weight: 600;
-        margin-bottom: 0.375rem;
-      }
-
-      .tooltip-row {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0.125rem 0;
-      }
-
-      .tooltip-value {
-        font-variant-numeric: tabular-nums;
-      }
     }
 
-    .legend-dot {
-      width: 8px;
-      height: 8px;
+    .ts-tooltip-title {
+      font-weight: 600;
+      margin-bottom: 0.375rem;
+      white-space: nowrap;
+    }
+
+    .ts-tooltip-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.0625rem 0;
+      white-space: nowrap;
+    }
+
+    .ts-tooltip-dot {
+      width: 0.5rem;
+      height: 0.5rem;
       border-radius: 50%;
       flex-shrink: 0;
     }
 
-    .legend-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.375rem;
-      font-size: ${(props) => props.theme.font.size.xs};
-
-      &.is-off {
-        opacity: 0.4;
-      }
+    .ts-tooltip-label {
+      flex: 1;
+      color: ${(props) => props.theme.colors.text.muted};
     }
 
-    .legend-swatch {
-      width: 16px;
-      height: 3px;
-      border-radius: 2px;
+    .ts-tooltip-value {
+      font-variant-numeric: tabular-nums;
+    }
 
-      &.dotted {
-        background: none !important;
-        border-top: 3px dotted;
-        height: 0;
-      }
-
-      &.dotted.series-cpu { border-color: #5bbfb3; }
-      &.dotted.series-memory { border-color: #9b8be0; }
+    .u-select {
+      background: ${(props) => props.theme.border.border1};
     }
   }
 
