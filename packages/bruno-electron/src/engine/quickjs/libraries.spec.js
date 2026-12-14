@@ -1,4 +1,5 @@
-const { ALL, librariesFor, usesTestHelper } = require('./libraries');
+const fs = require('node:fs');
+const { ALL, librariesFor, codeFor, usesTestHelper } = require('./libraries');
 
 describe('sandbox libraries a script needs', () => {
   it('loads nothing for scripts that use only bru, req and res', () => {
@@ -24,5 +25,21 @@ describe('sandbox libraries a script needs', () => {
   it('sets up the test helper when the script can call it', () => {
     expect(usesTestHelper('test(\'a\', function () {});')).toBe(true);
     expect(usesTestHelper('assert.equal(1, 1)')).toBe(true);
+  });
+
+  it('loads nothing for a script that needs no library', () => {
+    expect(codeFor([])).toEqual([]);
+  });
+
+  it('falls back to the app\'s full bundle, once, when the per-library bundles are not built', () => {
+    const exists = jest.spyOn(fs, 'existsSync').mockReturnValue(false);
+    try {
+      const code = codeFor(['chai', 'ajv']);
+      expect(code).toHaveLength(1);
+      expect(code[0]).toContain('globalThis.Ajv');
+      expect(code[0]).toContain('globalThis.expect');
+    } finally {
+      exists.mockRestore();
+    }
   });
 });

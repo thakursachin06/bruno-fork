@@ -21,6 +21,7 @@ const { createExecutionContext } = require('../engine/context');
 const { createSnapshotSettingsProvider, createSnapshotOAuth2Provider } = require('../engine/snapshot-adapters');
 const { rawGroupsOf, normalizeGroups, requestsPerRun } = require('./groups');
 const { describeRunEnvironment } = require('./run-environment');
+const { ensureLibraries } = require('../engine/quickjs/build-libs');
 
 // Gap between the last worker becoming ready and the shared start time.
 const START_DELAY_MS = 250;
@@ -483,7 +484,9 @@ const createCoordinator = ({ spec, send, workerScript = path.join(__dirname, 'wo
   };
 
   const start = () => {
-    runTestSetup()
+    // Safe Mode's script libraries are built once per machine, before the first test needs them.
+    ensureLibraries()
+      .then(() => runTestSetup())
       .then(({ ok, workerSpec }) => {
         if (!ok) return finishWithoutLoad(stopRequested ? 'Stopped during setup; the test did not run.' : 'Setup failed, so the test was skipped. Teardown still ran.');
         if (stopRequested) return finishWithoutLoad('Stopped during setup; the test did not run.');

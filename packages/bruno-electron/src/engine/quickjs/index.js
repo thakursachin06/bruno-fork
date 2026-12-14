@@ -5,7 +5,7 @@
 const path = require('node:path');
 const BRUNO_JS_SANDBOX = path.join(path.dirname(require.resolve('@usebruno/js')), 'sandbox');
 const fromBrunoJs = (relative) => require(path.join(BRUNO_JS_SANDBOX, relative));
-const { ALL: ALL_LIBRARIES, librariesFor, libraryCode, usesTestHelper } = require('./libraries');
+const { ALL: ALL_LIBRARIES, librariesFor, codeFor, usesTestHelper } = require('./libraries');
 const addBruShimToContext = fromBrunoJs('quickjs/shims/bru');
 const addBrunoRequestShimToContext = fromBrunoJs('quickjs/shims/bruno-request');
 const addConsoleShimToContext = fromBrunoJs('quickjs/shims/console');
@@ -217,7 +217,7 @@ const createSharedSandbox = async (quickJsModule) => {
   const vm = managed.vm;
   await addCryptoUtilsShimToContext(vm);
   vm.evalCode('globalThis.requireObject = globalThis.requireObject || {};');
-  ALL_LIBRARIES.forEach((name) => vm.evalCode(`(function(){ ${libraryCode(name)} })()`));
+  codeFor(ALL_LIBRARIES).forEach((code) => vm.evalCode(`(function(){ ${code} })()`));
   addPathShimToContext(vm);
   await addLibraryShimsToContext(vm);
   liveSharedSandboxes += 1;
@@ -331,7 +331,7 @@ const executeQuickJsVmAsync = async ({ script: externalScript, context: external
 
     // Only the libraries this script uses (the original evaluates the whole ~385 KB bundle here).
     vm.evalCode('globalThis.requireObject = globalThis.requireObject || {};');
-    librariesFor(externalScript).forEach((name) => vm.evalCode(`(function(){ ${libraryCode(name)} })()`));
+    codeFor(librariesFor(externalScript)).forEach((code) => vm.evalCode(`(function(){ ${code} })()`));
 
     const { bru, req, res, test, __brunoTestResults, console: consoleFn } = externalContext;
 
