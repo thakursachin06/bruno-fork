@@ -11,21 +11,24 @@ const os = require('node:os');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { validateProfile, totalDurationSec, peakVirtualUsers, isFiniteProfile, plannedIterations, peakRequestRate } = require('./profile');
-const { createInterval, mergeInterval, combineRequests, summarizeRequestStats } = require('./metrics');
+const { createInterval, createRequestStats, mergeInterval, mergeRequestStats, combineRequests, summarizeRequestStats } = require('./metrics');
 const { summarize } = require('./histogram');
-const { evaluateThresholds } = require('./thresholds');
+const { evaluateThresholds, firstAbortingFailure } = require('./thresholds');
 const { describeWorkerError } = require('./worker-errors');
 const { runItemsInOrder } = require('./setup-teardown');
 const { createEngine } = require('../engine');
 const { createExecutionContext } = require('../engine/context');
 const { createSnapshotSettingsProvider, createSnapshotOAuth2Provider } = require('../engine/snapshot-adapters');
 const { rawGroupsOf, normalizeGroups, requestsPerRun } = require('./groups');
+const { describeRunEnvironment } = require('./run-environment');
 
 // Gap between the last worker becoming ready and the shared start time.
 const START_DELAY_MS = 250;
 // A worker busy for more than this share of a second can't start work on time.
 const SATURATION_LOOP_UTILIZATION = 0.9;
 const PROGRESS_INTERVAL_MS = 1000;
+// Stop-on-fail rules aren't checked in the first seconds, while the load is still starting.
+const ABORT_GRACE_SEC = 10;
 const MAX_REQUESTS_PER_SECOND_BREAKDOWN = 20;
 
 const TOTAL_MEMORY_MB = os.totalmem() / (1024 * 1024);
@@ -86,6 +89,26 @@ const createCoordinator = ({ spec, send, workerScript = path.join(__dirname, 'wo
       })
       .sort((a, b) => (order.get(a.name) ?? 1e9) - (order.get(b.name) ?? 1e9));
   };
+  // Totals per user group, for rules scoped to a group.
+  const summarizeByGroup = (durationSec) => Object.fromEntries(groups.map((group) => {
+    const labels = new Set(group.requests.map((entry) => entry.label));
+    const stats = createRequestStats();
+    Object.entries(totals.requests).forEach(([name, requestStats]) => {
+      if (labels.has(name)) mergeRequestStats(stats, requestStats);
+    });
+    return [group.id, { name: group.name, ...summarizeRequestStats(stats, durationSec) }];
+  }));
+  const evaluateRules = (durationSec) => evaluateThresholds(spec.thresholds || [], {
+    overall: summarizeRequestStats(combineRequests(totals), durationSec),
+    byRequest: summarizeByRequest(durationSec),
+    byGroup: summarizeByGroup(durationSec)
+  });
+  const groupRows = (durationSec) => {
+    const summaries = summarizeByGroup(durationSec);
+    return groups.map((group) => ({ id: group.id, share: group.share, ...summaries[group.id] }));
+  };
+  // Set when a stop-on-fail rule ends the run early.
+  let abortedBy = null;
   const seconds = new Map();
   const workerState = Array.from({ length: count }, () => ({ status: 'starting', lastSeq: -1, activeVirtualUsers: 0, gaps: 0 }));
   const warnings = [];
@@ -202,8 +225,21 @@ const createCoordinator = ({ spec, send, workerScript = path.join(__dirname, 'wo
     }
   };
 
+  const stop = () => {
+    stopRequested = true;
+    setupAbort.abort();
+    workers.forEach((worker) => worker.postMessage({ type: 'stop' }));
+  };
+
   const emitProgress = () => {
     const overall = combineRequests(totals);
+    const rules = spec.thresholds?.length ? evaluateRules(elapsedSec()) : [];
+    const failing = !abortedBy && !stopRequested && elapsedSec() >= (spec.abortGraceSec ?? ABORT_GRACE_SEC) ? firstAbortingFailure(rules) : null;
+    if (failing) {
+      abortedBy = { ...failing, atSec: elapsedSec() };
+      addWarning(`Stopped early: a rule set to stop the test failed (${failing.scopeLabel}).`);
+      stop();
+    }
     const latestSecond = Math.max(-1, ...seconds.keys());
     const machineNow = machine.sample();
     if (latestSecond >= 0) machineBySecond.set(latestSecond, machineNow);
@@ -219,6 +255,10 @@ const createCoordinator = ({ spec, send, workerScript = path.join(__dirname, 'wo
       byRequest: summarizeByRequest(elapsedSec()),
       latest: latestSecond >= 0 ? secondSummary(latestSecond, seconds.get(latestSecond)) : null,
       machine: { ...machineNow, peakCpuPercent: machine.peak().cpuPercent, peakMemoryMb: machine.peak().memoryMb, peakMemoryPercent: machine.peak().memoryPercent, totalMemoryMb: TOTAL_MEMORY_MB, cpuLimit, workers: count, workerChoice },
+      byGroup: multipleGroups ? groupRows(elapsedSec()) : null,
+      runEnvironment: spec.runEnvironment || null,
+      thresholds: rules,
+      abortedBy,
       warnings
     });
   };
@@ -270,6 +310,8 @@ const createCoordinator = ({ spec, send, workerScript = path.join(__dirname, 'wo
     return {
       mode: spec.mode,
       profile: spec.profile,
+      // Where it ran: this computer or a CI system, the machine, versions and target hosts.
+      runEnvironment: spec.runEnvironment || describeRunEnvironment({ items: [...(spec.setupItems || []), ...(spec.items || []), ...(spec.teardownItems || [])], envVars: spec.envVars }),
       // How the run was set up, so exported runs can be compared fairly.
       settings: { thinkTimeMs: spec.thinkTimeMs || 0, sharedSandbox: Boolean(spec.sharedSandbox), maxWorkers: spec.maxWorkers ?? 'auto', cpuLimit },
       startedAt: startAt,
@@ -286,6 +328,8 @@ const createCoordinator = ({ spec, send, workerScript = path.join(__dirname, 'wo
             usersStarted: Object.values(groupByVirtualUser).filter((id) => id === group.id).length
           }))
         : null,
+      // Totals per group (requests, response times, errors), for the "By group" table and group rules.
+      byGroup: multipleGroups ? groupRows(durationSec) : null,
       workers: { count, crashed },
       totals: {
         ...overall,
@@ -313,7 +357,8 @@ const createCoordinator = ({ spec, send, workerScript = path.join(__dirname, 'wo
       virtualUsers,
       throughputCheck: throughputCheck(timeline, virtualUsers.peakActive),
       timeline,
-      thresholds: evaluateThresholds(spec.thresholds || [], overall),
+      thresholds: evaluateRules(durationSec),
+      abortedBy,
       warnings
     };
   };
@@ -445,12 +490,6 @@ const createCoordinator = ({ spec, send, workerScript = path.join(__dirname, 'wo
         startWorkers(workerSpec);
       })
       .catch((error) => finishWithoutLoad(`Setup failed: ${error.message}. The test was skipped.`));
-  };
-
-  const stop = () => {
-    stopRequested = true;
-    setupAbort.abort();
-    workers.forEach((worker) => worker.postMessage({ type: 'stop' }));
   };
 
   return { start, stop };

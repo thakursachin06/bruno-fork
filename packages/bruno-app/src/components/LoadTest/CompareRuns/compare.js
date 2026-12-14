@@ -3,6 +3,7 @@
  * (Export → JSON). Plain functions, so the UI only lays out what they return.
  */
 import { describeProfile } from '../exporters';
+import { machineOf, targetOf } from '../runPlace';
 
 // Reads an exported JSON report; throws a readable error for anything else.
 export const parseRunFile = (text) => {
@@ -31,6 +32,11 @@ export const settingsRows = (a, b) => {
   const rows = [
     ['Collection', (r) => r.collection],
     ['Started', (r) => formatDate(r.startedAt)],
+    ['Ran on', (r) => (r.runEnvironment ? [r.runEnvironment.where?.label, r.runEnvironment.where?.runner].filter(Boolean).join(' · ') : null)],
+    ['Machine', (r) => machineOf(r.runEnvironment)],
+    ['Commit', (r) => (r.runEnvironment?.where?.commit ? [r.runEnvironment.where.branch, r.runEnvironment.where.commit].filter(Boolean).join(' @ ') : null)],
+    ['Bruno version', (r) => r.runEnvironment?.runtime?.bruno],
+    ['Target', (r) => targetOf(r.runEnvironment)],
     ['Load profile', (r) => (r.profile ? describeProfile(r.profile) : null)],
     ['Duration', (r) => seconds(r.durationSec)],
     ['Peak virtual users', (r) => r.virtualUsers?.peakActive],
@@ -45,12 +51,12 @@ export const settingsRows = (a, b) => {
     const valueA = pick(a, read);
     const valueB = pick(b, read);
     // When they started always differs; it isn't a difference in setup.
-    return { label, a: valueA, b: valueB, differs: label !== 'Started' && valueA !== valueB };
+    return { label, a: valueA, b: valueB, differs: !['Started', 'Commit'].includes(label) && valueA !== valueB };
   });
 };
 
 // Settings whose difference makes the numbers hard to compare.
-const KEY_SETTINGS = ['Load profile', 'Scripts and tests', 'Pause between runs', 'Reuse script sandboxes', 'Workers', 'Groups'];
+const KEY_SETTINGS = ['Ran on', 'Machine', 'Target', 'Load profile', 'Scripts and tests', 'Pause between runs', 'Reuse script sandboxes', 'Workers', 'Groups'];
 export const keyDifferences = (rows) => rows.filter((row) => row.differs && KEY_SETTINGS.includes(row.label)).map((row) => row.label);
 
 const NEUTRAL_BAND = 0.02;

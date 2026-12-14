@@ -1,7 +1,7 @@
 const http = require('node:http');
 const { createHistogram, record, merge, percentile } = require('./histogram');
 const { splitEvenly, targetVirtualUsers, validateProfile, plannedIterations } = require('./profile');
-const { evaluateThresholds } = require('./thresholds');
+const { evaluateThresholds, firstAbortingFailure } = require('./thresholds');
 const { createInterval, recordRequest, summarizeRequestStats } = require('./metrics');
 const { createCoordinator } = require('./coordinator');
 
@@ -52,6 +52,38 @@ describe('thresholds', () => {
       { latency: { p95: 150 }, errorRate: 0.05 }
     );
     expect(results.map((result) => result.passed)).toEqual([true, false]);
+  });
+
+  it('scopes rules to a group or a request, and skips rules with nothing to judge', () => {
+    const results = evaluateThresholds(
+      [
+        { metric: 'p95', op: '<', value: 300, scope: 'request:Buyers · Pay' },
+        { metric: 'errorRate', op: '<', value: 0.01, scope: 'group:buyers' },
+        { metric: 'rps', op: '>', value: 50 },
+        { metric: 'p99', op: '<', value: 100, scope: 'request:Missing' }
+      ],
+      {
+        overall: { count: 1000, rps: 40, latency: { p95: 120 }, errorRate: 0 },
+        byRequest: [{ name: 'Buyers · Pay', count: 100, latency: { p95: 420 }, errorRate: 0.02 }],
+        byGroup: { buyers: { name: 'Buyers', count: 300, errorRate: 0.005, latency: {} } }
+      }
+    );
+    expect(results.map((result) => [result.scopeLabel, result.actual, result.passed])).toEqual([
+      ['Buyers · Pay', 420, false],
+      ['Scenario: Buyers', 0.005, true],
+      ['Whole test', 40, false],
+      ['Missing', null, null]
+    ]);
+  });
+
+  it('picks the first failing stop-on-fail rule once it has enough data', () => {
+    const rules = [
+      { metric: 'p95', abortOnFail: true, passed: false, count: 5 },
+      { metric: 'p99', abortOnFail: false, passed: false, count: 500 },
+      { metric: 'errorRate', abortOnFail: true, passed: false, count: 500 }
+    ];
+    expect(firstAbortingFailure(rules).metric).toBe('errorRate');
+    expect(firstAbortingFailure(rules.slice(0, 2))).toBeNull();
   });
 });
 
@@ -236,6 +268,9 @@ describe('load coordinator', () => {
 
     expect(report.workers).toEqual({ count: 2, crashed: 0 });
     expect(report.totals.count).toBeGreaterThan(50);
+    // Without a run environment from the app, the coordinator still records the machine and target host.
+    expect(report.runEnvironment.machine.cores).toBeGreaterThan(0);
+    expect(report.runEnvironment.target.hosts).toEqual([new URL(baseUrl).host]);
     expect(report.totals.failed).toBe(0);
     expect(report.byRequest[0].statuses).toEqual({ 200: report.totals.count });
     expect(report.thresholds[0].passed).toBe(true);
@@ -243,6 +278,41 @@ describe('load coordinator', () => {
     expect(report.virtualUsers.iterationsPerUser.min).toBeGreaterThan(0);
     expect(report.throughputCheck.ratio).toBeGreaterThan(0.8);
     expect([...virtualUserHeaders].sort()).toEqual(['1', '2', '3', '4']);
+  }, 20000);
+
+  it('stops the run when a stop-on-fail rule fails', async () => {
+    const item = {
+      uid: 'ping',
+      name: 'ping',
+      type: 'http-request',
+      pathname: '/tmp/collection/ping.bru',
+      request: { method: 'GET', url: `${baseUrl}/ping`, headers: [], params: [], body: { mode: 'none' }, auth: { mode: 'none' }, script: {}, vars: {}, assertions: [], tests: '' }
+    };
+    const spec = {
+      mode: 'quick',
+      collection: { uid: 'c1', name: 'test', pathname: '/tmp/collection', root: { request: {} }, items: [item] },
+      items: [item],
+      envVars: {},
+      runtimeVariables: {},
+      processEnvVars: {},
+      settings: { brunoConfig: {}, verifyTls: true, keepDefaultCaCertificates: true, globalClientCertificates: [], globalProxyConfig: { disabled: true }, sslSessionCaching: true, requestTimeout: 0, sendCookies: true, storeCookies: true },
+      oauth2Tokens: {},
+      cookies: { send: true, store: true },
+      profile: { type: 'fixed', vus: 2, durationSec: 30 },
+      gracefulStopSec: 2,
+      abortGraceSec: 1,
+      // Impossible: every request takes longer than 0 ms.
+      thresholds: [{ metric: 'max', op: '<', value: 0, abortOnFail: true }, { metric: 'errorRate', op: '<', value: 0.5 }]
+    };
+    const startedAt = Date.now();
+    const report = await new Promise((resolve) => {
+      createCoordinator({ spec, workerCount: 1, send: (message) => message.type === 'complete' && resolve(message.report) }).start();
+    });
+    expect(Date.now() - startedAt).toBeLessThan(10000);
+    expect(report.stoppedEarly).toBe(true);
+    expect(report.abortedBy).toMatchObject({ metric: 'max', scopeLabel: 'Whole test', passed: false });
+    expect(report.abortedBy.atSec).toBeGreaterThanOrEqual(1);
+    expect(report.thresholds.map((result) => result.passed)).toEqual([false, true]);
   }, 20000);
 });
 

@@ -56,16 +56,7 @@ const StyledWrapper = styled.div`
     td {
       padding: 0.35rem 0.5rem;
       text-align: right;
-    }
-
-    th {
       border-bottom: 1px solid ${(props) => props.theme.border.border1};
-    }
-
-    /* Striped rows (k6-style) instead of row lines. surface0 is #f1f1f1 on white in light themes and
-       a visible step above the background in dark ones (table.striped is nearly the dark background). */
-    tbody tr:not(.group-row):nth-child(even) {
-      background-color: ${(props) => props.theme.background?.surface0 || props.theme.table.striped};
     }
 
     th:first-child,
@@ -193,38 +184,87 @@ const StyledWrapper = styled.div`
     stroke: ${(props) => props.theme.border.border1};
   }
 
-  .breadcrumb {
+  /* Header: title, what the test will do, and Start/Stop; then the tabs. */
+  .load-test-header {
     display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    font-size: ${(props) => props.theme.font.size.md};
-    min-width: 0;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
 
-    .breadcrumb-link {
+  .load-test-title {
+    font-size: ${(props) => props.theme.font.size.md};
+    font-weight: 600;
+  }
+
+  .load-test-tabs {
+    display: flex;
+    gap: 1.25rem;
+    border-bottom: 1px solid ${(props) => props.theme.border.border1};
+
+    .load-test-tab {
+      padding: 0.375rem 0.125rem 0.5rem;
+      font-size: ${(props) => props.theme.font.size.sm};
       color: ${(props) => props.theme.colors.text.muted};
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      white-space: nowrap;
 
       &:hover {
-        color: ${(props) => props.theme.textLink};
-        text-decoration: underline;
+        color: ${(props) => props.theme.text};
+      }
+
+      &.is-active {
+        color: ${(props) => props.theme.text};
+        font-weight: 500;
+        border-bottom-color: ${(props) => props.theme.primary?.solid || props.theme.input.focusBorder};
       }
     }
 
-    .breadcrumb-separator {
+    .load-test-tab-count {
+      margin-left: 0.25rem;
       color: ${(props) => props.theme.colors.text.muted};
-      flex-shrink: 0;
+      font-weight: 400;
     }
+  }
 
-    .breadcrumb-current {
+  .run-tab-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: ${(props) => props.theme.font.size.xs};
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+
+    &.run-tab-active { color: ${(props) => props.theme.colors.text.green}; }
+    &.run-tab-pass { color: ${(props) => props.theme.colors.text.green}; }
+    &.run-tab-fail { color: ${(props) => props.theme.colors.text.danger}; }
+    &.run-tab-muted { color: ${(props) => props.theme.colors.text.muted}; }
+
+    .run-tab-dot {
+      width: 0.4375rem;
+      height: 0.4375rem;
+      border-radius: 50%;
+      background-color: currentColor;
+    }
+  }
+
+  .run-title {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+    font-size: ${(props) => props.theme.font.size.md};
+
+    .run-title-name {
       font-weight: 500;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
 
-    .breadcrumb-rename {
+    .run-title-rename {
       display: inline-flex;
       padding: 0.125rem;
-      border-radius: ${(props) => props.theme.border.radius.sm};
       color: ${(props) => props.theme.colors.text.muted};
 
       &:hover {
@@ -232,206 +272,214 @@ const StyledWrapper = styled.div`
       }
     }
 
-    .breadcrumb-input {
-      font-size: ${(props) => props.theme.font.size.base};
-      width: 16rem;
+    .run-title-input {
+      width: 18rem;
       max-width: 100%;
     }
   }
 
-  .run-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    font-size: ${(props) => props.theme.font.size.sm};
-    color: ${(props) => props.theme.textLink};
-    white-space: nowrap;
+  /* "Folders ▾": a searchable tree of the collection's folders, with checkboxes. */
+  .folder-menu {
+    position: relative;
+    min-width: 0;
 
-    &:hover {
-      text-decoration: underline;
-    }
-
-    .run-link-dot {
-      width: 0.5rem;
-      height: 0.5rem;
-      border-radius: 50%;
-      background-color: ${(props) => props.theme.colors.text.green};
-    }
-  }
-
-  .timing-breakdown {
-    font-size: ${(props) => props.theme.font.size.sm};
-
-    .phase-legend-item {
+    .folder-menu-button {
       display: inline-flex;
       align-items: center;
       gap: 0.375rem;
-      font-size: ${(props) => props.theme.font.size.xs};
-      color: ${(props) => props.theme.colors.text.muted};
-      cursor: help;
-    }
-
-    .phase-legend-value {
-      color: ${(props) => props.theme.text};
-      font-variant-numeric: tabular-nums;
-    }
-
-    .phase-swatch {
-      width: 0.625rem;
-      height: 0.625rem;
-      border-radius: 2px;
-    }
-
-    .phase-rows {
-      display: grid;
-      grid-template-columns: minmax(8rem, 16rem) 1fr auto;
-      gap: 0.375rem 0.75rem;
-      align-items: center;
-    }
-
-    .phase-row {
-      display: contents;
-    }
-
-    .phase-row-total .phase-name {
-      font-weight: 500;
-    }
-
-    .phase-name {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .phase-total {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-
-    .phase-track {
-      height: 0.75rem;
-      border-radius: 2px;
-      background: ${(props) => props.theme.sidebar?.bg || 'transparent'};
-    }
-
-    .phase-bar {
-      display: flex;
-      height: 100%;
-      min-width: 2px;
-      border-radius: 2px;
-      overflow: hidden;
-    }
-
-    .phase-segment {
-      height: 100%;
-      min-width: 1px;
-    }
-
-    /* Waiting (the server) shares the response-time blue; network set-up phases are cool, local ones warm. */
-    .phase-blocked { background-color: #b0b0b0; }
-    .phase-dns { background-color: #9b8be0; }
-    .phase-connect { background-color: #5bbfb3; }
-    .phase-tls { background-color: #3d9fd1; }
-    .phase-sending { background-color: #d4a237; }
-    .phase-waiting { background-color: #4a86e8; }
-    .phase-receiving { background-color: #6abf69; }
-  }
-
-  .compare-runs {
-    .compare-slots {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-      gap: 0.75rem;
-      align-items: stretch;
-    }
-
-    .compare-slot {
-      padding: 0.75rem 1rem;
+      max-width: 22rem;
+      padding: 0.25rem 0.5rem;
+      font-size: ${(props) => props.theme.font.size.sm};
       border: 1px solid ${(props) => props.theme.border.border1};
       border-radius: ${(props) => props.theme.border.radius.base};
-      min-width: 0;
-    }
-
-    .compare-slot-title {
-      font-size: ${(props) => props.theme.font.size.xs};
-      font-weight: 500;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: ${(props) => props.theme.colors.text.muted};
-    }
-
-    .compare-clear,
-    .compare-swap {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      color: ${(props) => props.theme.colors.text.muted};
-      border-radius: ${(props) => props.theme.border.radius.sm};
 
       &:hover:not(:disabled) {
-        color: ${(props) => props.theme.textLink};
-      }
-
-      &:disabled {
-        opacity: 0.4;
+        border-color: ${(props) => props.theme.primary?.solid || props.theme.input.focusBorder};
       }
     }
 
-    .compare-swap {
-      align-self: center;
-      padding: 0.375rem;
+    .folder-menu-summary {
+      min-width: 0;
+      font-weight: 500;
+    }
+
+    .folder-menu-panel {
+      position: absolute;
+      z-index: 20;
+      top: calc(100% + 0.25rem);
+      left: 0;
+      width: 20rem;
+      max-width: 80vw;
+      padding: 0.5rem;
+      background: ${(props) => props.theme.bg};
       border: 1px solid ${(props) => props.theme.border.border1};
+      border-radius: ${(props) => props.theme.border.radius.base};
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
     }
 
-    .compare-table {
-      td:first-child {
-        white-space: nowrap;
-      }
+    .folder-menu-rows {
+      max-height: 18rem;
+      overflow-y: auto;
+      margin-top: 0.375rem;
     }
 
-    .change {
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
+    .folder-menu-row {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      min-width: 0;
+      padding: 0.125rem 0;
+      font-size: ${(props) => props.theme.font.size.sm};
     }
 
-    .change-better { color: ${(props) => props.theme.colors.text.green}; }
-    .change-worse { color: ${(props) => props.theme.colors.text.danger}; }
-    .change-same,
-    .change-none { color: ${(props) => props.theme.colors.text.muted}; }
-
-    .compare-only,
-    .compare-differs {
-      margin-left: 0.5rem;
-      padding: 0 0.375rem;
-      border-radius: ${(props) => props.theme.border.radius.sm};
-      font-size: ${(props) => props.theme.font.size.xs};
-      color: ${(props) => props.theme.status.warning.text};
-      border: 1px solid currentColor;
+    .folder-menu-expand {
+      display: inline-flex;
+      width: 0.875rem;
+      flex-shrink: 0;
+      color: ${(props) => props.theme.colors.text.muted};
     }
 
-    .method {
+    .folder-menu-toggle {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex: 1;
+      min-width: 0;
+      text-align: left;
+    }
+
+    .folder-menu-path,
+    .folder-menu-count {
+      flex-shrink: 0;
       font-size: ${(props) => props.theme.font.size.xs};
       color: ${(props) => props.theme.colors.text.muted};
     }
 
-    @media (max-width: 700px) {
-      .compare-slots {
-        grid-template-columns: 1fr;
-      }
+    .folder-menu-path {
+      flex-shrink: 1;
+      max-width: 8rem;
     }
+
   }
 
-  .run-settings summary {
-    cursor: pointer;
-    width: fit-content;
+  /* Setup and teardown boxes around the loop, each with its scope and an ordered list. */
+  .run-order {
+    /* Setup on the left, teardown on the right; stacked when the panel is narrow. */
+    .flow-sections {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+      gap: 0.5rem;
+    }
+
+
+    .flow-section {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 0.375rem 0.5rem;
+      border: 1px solid ${(props) => props.theme.border.border1};
+      border-radius: ${(props) => props.theme.border.radius.base};
+    }
+
+    .flow-section-header {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      min-width: 0;
+      padding-bottom: 0.25rem;
+      font-size: ${(props) => props.theme.font.size.xs};
+    }
+
+    .flow-section-title {
+      font-size: ${(props) => props.theme.font.size.xs};
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .flow-section-scope {
+      font-weight: 500;
+    }
+
+    .flow-section-hint {
+      min-width: 0;
+      padding-bottom: 0.25rem;
+      font-size: ${(props) => props.theme.font.size.xs};
+      color: ${(props) => props.theme.colors.text.muted};
+    }
+
+    .flow-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      min-width: 0;
+      padding: 0.25rem 0.25rem;
+      font-size: ${(props) => props.theme.font.size.sm};
+      border-radius: ${(props) => props.theme.border.radius.base};
+
+      .method {
+        width: 2.75rem;
+        flex-shrink: 0;
+        font-size: ${(props) => props.theme.font.size.xs};
+        font-weight: 600;
+      }
+
+      .request-name {
+        min-width: 0;
+      }
+
+      .folder-path {
+        min-width: 0;
+        font-size: ${(props) => props.theme.font.size.xs};
+        color: ${(props) => props.theme.colors.text.muted};
+      }
+
+      .flow-row-actions {
+        display: flex;
+        gap: 0.25rem;
+        margin-left: auto;
+        flex-shrink: 0;
+        opacity: 0;
+
+        button {
+          padding: 0.125rem;
+          border-radius: ${(props) => props.theme.border.radius.base};
+          color: ${(props) => props.theme.colors.text.muted};
+        }
+      }
+
+      &:hover,
+      &:focus-within {
+        background: ${(props) => props.theme.requestTabs?.active?.bg || 'rgba(128, 128, 128, 0.08)'};
+
+        .flow-row-actions {
+          opacity: 1;
+        }
+      }
+    }
+
+
+  }
+
+  .run-order {
+    .row-number {
+      width: 1.25rem;
+      flex-shrink: 0;
+      text-align: right;
+      font-size: ${(props) => props.theme.font.size.xs};
+      color: ${(props) => props.theme.colors.text.muted};
+    }
+
+    .add-request-row {
+      padding: 0.375rem 0.75rem;
+    }
   }
 
   /* Fills the tab's height, so the request list on the right can use all of it. */
   .load-test-columns {
     flex: 1 0 auto;
     display: grid;
-    grid-template-columns: minmax(320px, 3fr) minmax(280px, 2fr);
+    grid-template-columns: minmax(280px, 2fr) minmax(320px, 3fr);
     gap: 1.25rem;
     align-items: stretch;
 
@@ -546,30 +594,6 @@ const StyledWrapper = styled.div`
     &.method-gql { color: ${(props) => props.theme.request.gql}; }
   }
 
-  .extra-requests {
-    border: 1px dashed ${(props) => props.theme.border.border1};
-    border-radius: ${(props) => props.theme.border.radius.sm};
-    padding: 0.375rem 0.5rem;
-
-    .extra-title {
-      font-size: ${(props) => props.theme.font.size.xs};
-      color: ${(props) => props.theme.colors.text.muted};
-      margin-bottom: 0.25rem;
-    }
-
-    .extra-row {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      font-size: ${(props) => props.theme.font.size.sm};
-      padding: 0.125rem 0;
-
-      button {
-        color: ${(props) => props.theme.colors.text.muted};
-      }
-    }
-  }
-
   .pill-button {
     display: inline-flex;
     align-items: center;
@@ -590,19 +614,6 @@ const StyledWrapper = styled.div`
 
     &:hover:not(:disabled) {
       text-decoration: underline;
-    }
-  }
-
-  .shared-sandbox {
-    code {
-      font-size: 0.7rem;
-      padding: 0 0.2rem;
-      border-radius: 3px;
-      background: rgba(128, 128, 128, 0.15);
-    }
-
-    summary {
-      cursor: pointer;
     }
   }
 
@@ -1043,49 +1054,56 @@ const StyledWrapper = styled.div`
     }
   }
 
-  .group-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem;
-    border-bottom: 1px solid ${(props) => props.theme.border.border1};
+  /* Group cards (like k6 scenario cards): name and a one-line summary; the selected one is outlined. */
+  .group-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    gap: 0.5rem;
 
-    .group-tab {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.375rem;
-      max-width: 12rem;
-      padding: 0.375rem 0.625rem;
-      font-size: ${(props) => props.theme.font.size.sm};
-      color: ${(props) => props.theme.colors.text.muted};
-      border-bottom: 2px solid transparent;
-      margin-bottom: -1px;
+    .group-card {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.125rem;
+      min-width: 0;
+      overflow: hidden;
+      padding: 0.5rem 0.75rem;
+      text-align: left;
+      border: 1px solid ${(props) => props.theme.border.border1};
+      border-radius: ${(props) => props.theme.border.radius.base};
+
+      &:hover:not(:disabled) {
+        border-color: ${(props) => props.theme.border.border2 || props.theme.border.border1};
+      }
 
       &.is-active {
-        color: ${(props) => props.theme.text};
-        border-bottom-color: ${(props) => props.theme.primary?.solid || props.theme.input.focusBorder};
-        font-weight: 500;
+        border-color: ${(props) => props.theme.primary?.solid || props.theme.input.focusBorder};
+        box-shadow: 0 0 0 1px ${(props) => props.theme.primary?.solid || props.theme.input.focusBorder};
       }
-
-      .group-share {
-        font-size: ${(props) => props.theme.font.size.xs};
-        padding: 0 0.375rem;
-        border-radius: 999px;
-        background: ${(props) => props.theme.sidebar?.bg || 'transparent'};
-      }
-    }
-
-    .group-add {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.25rem;
-      padding: 0.25rem 0.5rem;
-      font-size: ${(props) => props.theme.font.size.xs};
-      color: ${(props) => props.theme.colors.text.muted};
 
       &:disabled {
         opacity: 0.5;
       }
+    }
+
+    .group-card-name {
+      max-width: 100%;
+      font-weight: 500;
+    }
+
+    .group-card-line {
+      max-width: 100%;
+      font-size: ${(props) => props.theme.font.size.xs};
+      color: ${(props) => props.theme.colors.text.muted};
+    }
+
+    .group-card-add {
+      flex-direction: row;
+      align-items: center;
+      justify-content: center;
+      gap: 0.25rem;
+      color: ${(props) => props.theme.colors.text.muted};
+      border-style: dashed;
     }
   }
 
@@ -1099,13 +1117,233 @@ const StyledWrapper = styled.div`
   .request-table {
     .group-row td {
       font-weight: 500;
-      background: ${(props) => props.theme.sidebar?.bg || 'transparent'};
     }
 
     .in-group .request-cell {
       padding-left: 1.75rem;
     }
   }
+
+  .compare-runs {
+    .compare-slots {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      gap: 0.75rem;
+      align-items: stretch;
+    }
+
+    .compare-slot {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      padding: 0.75rem 1rem;
+      border: 1px solid ${(props) => props.theme.border.border1};
+      border-radius: ${(props) => props.theme.border.radius.base};
+      min-width: 0;
+
+      &.is-empty {
+        border-style: dashed;
+      }
+
+      &.is-dragging {
+        border-style: dashed;
+        border-color: ${(props) => props.theme.textLink};
+      }
+    }
+
+    .compare-drop {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.75rem 0;
+      text-align: center;
+      color: ${(props) => props.theme.colors.text.muted};
+
+      .text-sm {
+        color: ${(props) => props.theme.text};
+      }
+    }
+
+    .compare-slot-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      font-size: ${(props) => props.theme.font.size.xs};
+      color: ${(props) => props.theme.colors.text.muted};
+
+      strong {
+        font-size: ${(props) => props.theme.font.size.sm};
+        font-weight: 600;
+        color: ${(props) => props.theme.text};
+      }
+    }
+
+    .compare-slot-title {
+      font-size: ${(props) => props.theme.font.size.xs};
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: ${(props) => props.theme.colors.text.muted};
+    }
+
+    .compare-clear,
+    .compare-swap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: ${(props) => props.theme.colors.text.muted};
+      border-radius: ${(props) => props.theme.border.radius.sm};
+
+      &:hover:not(:disabled) {
+        color: ${(props) => props.theme.textLink};
+      }
+
+      &:disabled {
+        opacity: 0.4;
+      }
+    }
+
+    .compare-swap {
+      align-self: center;
+      padding: 0.375rem;
+      border: 1px solid ${(props) => props.theme.border.border1};
+    }
+
+    .compare-table {
+      td:first-child {
+        white-space: nowrap;
+      }
+    }
+
+    .change {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .change-better { color: ${(props) => props.theme.colors.text.green}; }
+    .change-worse { color: ${(props) => props.theme.colors.text.danger}; }
+    .change-same,
+    .change-none { color: ${(props) => props.theme.colors.text.muted}; }
+
+    .compare-only,
+    .compare-differs {
+      margin-left: 0.5rem;
+      padding: 0 0.375rem;
+      border-radius: ${(props) => props.theme.border.radius.sm};
+      font-size: ${(props) => props.theme.font.size.xs};
+      color: ${(props) => props.theme.status.warning.text};
+      border: 1px solid currentColor;
+    }
+
+    .method {
+      font-size: ${(props) => props.theme.font.size.xs};
+      color: ${(props) => props.theme.colors.text.muted};
+    }
+
+    @media (max-width: 700px) {
+      .compare-slots {
+        grid-template-columns: 1fr;
+      }
+    }
+  }
+
+  .run-settings summary {
+    cursor: pointer;
+    width: fit-content;
+  }
+
+  /* Pass or fail: one row per rule, aligned like a table; two rows per rule when narrow. */
+  .pass-rules-table {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid ${(props) => props.theme.border.border1};
+    border-radius: ${(props) => props.theme.border.radius.base};
+  }
+
+  .pass-rule {
+    display: grid;
+    grid-template-columns: minmax(10rem, 1.3fr) minmax(6.5rem, 0.7fr) minmax(7rem, 0.8fr) minmax(10rem, 1.4fr) 5rem 2rem;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.5rem 0.75rem;
+    border-top: 1px solid ${(props) => props.theme.border.border1};
+
+    &:first-child {
+      border-top: none;
+    }
+
+    > * {
+      min-width: 0;
+    }
+  }
+
+  .pass-rule-head {
+    padding-top: 0.375rem;
+    padding-bottom: 0.375rem;
+    font-size: ${(props) => props.theme.font.size.xs};
+    font-weight: 500;
+    color: ${(props) => props.theme.colors.text.muted};
+  }
+
+  .pass-rule-abort {
+    display: flex;
+    justify-content: center;
+  }
+
+  .pass-rule-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.25rem;
+    color: ${(props) => props.theme.colors.text.muted};
+    border-radius: ${(props) => props.theme.border.radius.base};
+
+    &:hover:not(:disabled) {
+      color: ${(props) => props.theme.colors.text.danger};
+    }
+  }
+
+  @media (max-width: 760px) {
+    .pass-rule {
+      grid-template-columns: 1fr 1fr 2rem;
+    }
+
+    .pass-rule-head {
+      display: none;
+    }
+  }
+
+  /* "Ran on": where the run happened, under the run's name. */
+  .ran-on {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    font-size: ${(props) => props.theme.font.size.xs};
+    color: ${(props) => props.theme.colors.text.muted};
+  }
+
+  .ran-on-place {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.0625rem 0.5rem;
+    font-weight: 500;
+    color: ${(props) => props.theme.text};
+    border: 1px solid ${(props) => props.theme.border.border1};
+    border-radius: 999px;
+  }
+
+  .ran-on-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.125rem;
+    color: ${(props) => props.theme.textLink};
+  }
+
 `;
 
 export default StyledWrapper;

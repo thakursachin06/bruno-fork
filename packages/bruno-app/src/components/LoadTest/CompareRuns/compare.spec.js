@@ -63,4 +63,14 @@ describe('comparing runs', () => {
     expect(aligned.rpsB).toEqual([90, null]);
     expect(aligned.errorsA).toEqual([0, 10]);
   });
+
+  it('flags runs from different places or machines, but not different commits', () => {
+    const where = (kind, label, commit) => ({ where: { kind, label, branch: 'main', commit }, machine: { os: 'Linux 6.5', cpu: 'AMD EPYC', cores: 4, memoryGb: 16 }, runtime: { bruno: '2.0.0' }, target: { environment: 'Staging', hosts: ['api.example.com'] } });
+    const nightly = (commit) => ({ startedAt: 1, runEnvironment: where('ci', 'GitHub Actions', commit) });
+    const sameRunner = settingsRows(nightly('aaa1111'), nightly('bbb2222'));
+    expect(sameRunner.find((row) => row.label === 'Commit')).toEqual(expect.objectContaining({ a: 'main @ aaa1111', b: 'main @ bbb2222', differs: false }));
+    expect(keyDifferences(sameRunner)).toEqual([]);
+    const laptop = { startedAt: 1, runEnvironment: { ...where('local', 'This computer', null), machine: { os: 'macOS 15.1', cpu: 'Apple M2 Pro', cores: 10, memoryGb: 16 } } };
+    expect(keyDifferences(settingsRows(nightly('aaa1111'), laptop))).toEqual(['Ran on', 'Machine']);
+  });
 });

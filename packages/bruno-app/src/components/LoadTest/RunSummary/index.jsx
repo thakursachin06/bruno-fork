@@ -13,9 +13,6 @@ const formatNumber = (value, digits = 0) => (value === null || value === undefin
 const formatMs = (value) => (value === null || value === undefined ? '–' : `${Math.round(value).toLocaleString()} ms`);
 const formatPercent = (value) => (value === null || value === undefined ? '–' : formatNumber(value * 100, 2));
 
-const THRESHOLD_LABELS = { p95: 'p95', p99: 'p99', errorRate: 'Error rate' };
-const thresholdValue = (metric, value) => (metric === 'errorRate' ? `${formatNumber((value || 0) * 100, 2)}%` : formatMs(value));
-
 const STATUS_LABELS = {
   starting: 'Starting',
   running: 'Running',
@@ -116,11 +113,14 @@ const RunSummary = ({ status, phase, report, progress, collectionName, runName, 
           <span className="warning" data-testid="load-test-busy-at-start">other apps were using {machine.workerChoice.busyAtStartPercent}% CPU at the start</span>
         )}
         {report?.burst && <span className="text-muted" data-testid="load-test-start-spread">users started within {Math.round(report.burst.startSpreadMs)} ms</span>}
-        {report?.thresholds?.map((threshold) => (
-          <span key={`${threshold.metric}${threshold.op}${threshold.value}`} className={threshold.passed ? 'text-pass' : 'text-fail'} data-testid={`load-test-threshold-${threshold.metric}`}>
-            {threshold.passed ? '✓' : '✗'} {THRESHOLD_LABELS[threshold.metric] || threshold.metric} {threshold.op} {thresholdValue(threshold.metric, threshold.value)}
-          </span>
-        ))}
+        {report?.thresholds?.length > 0 && (() => {
+          const failed = report.thresholds.filter((rule) => rule.passed === false).length;
+          return (
+            <span className={failed ? 'text-fail' : 'text-pass'} data-testid="load-test-verdict">
+              {failed ? `✗ Failed · ${failed} of ${report.thresholds.length} rules` : `✓ Passed · ${report.thresholds.length} ${report.thresholds.length === 1 ? 'rule' : 'rules'}`}
+            </span>
+          );
+        })()}
         {report && (
           <span className="ml-auto">
             <MenuDropdown items={exportItems} placement="bottom-end" data-testid="load-test-export">
@@ -138,7 +138,7 @@ const RunSummary = ({ status, phase, report, progress, collectionName, runName, 
           <span className="flex-1">
             {limit.overCpu
               ? `CPU peaked at ${formatNumber(limit.peakCpu, 1)}%.`
-              : 'A load-test worker was busy more than 90% of the time.'}
+              : <><strong>Your computer was too busy to keep up</strong>, so response times may look slower than they really are. Try fewer users, or turn off scripts and tests.</>}
           </span>
           {isRunning && onStop && (
             <button type="button" className="banner-button" onClick={onStop} data-testid="load-test-banner-stop">Stop run</button>

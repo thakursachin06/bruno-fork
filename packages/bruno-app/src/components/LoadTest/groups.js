@@ -10,7 +10,7 @@ export const configGroups = (config) => (config.groups?.length
   ? config.groups
   : [{
       id: DEFAULT_GROUP_ID,
-      name: 'All users',
+      name: 'All requests',
       share: 100,
       order: config.order || [],
       excludedItemUids: config.excludedItemUids || [],

@@ -3,6 +3,9 @@
  * self-contained HTML page (also used to print a PDF).
  */
 
+import { describeRule, formatRuleValue } from '../rules';
+import { ranOnText, targetOf } from '../runPlace';
+
 const PROFILE_LABELS = {
   'fixed': 'Fixed users',
   'ramp': 'Ramp',
@@ -12,25 +15,12 @@ const PROFILE_LABELS = {
   'shared-iterations': 'Shared iterations'
 };
 
-const THRESHOLD_LABELS = {
-  p50: 'p50 latency',
-  p90: 'p90 latency',
-  p95: 'p95 latency',
-  p99: 'p99 latency',
-  errorRate: 'Error rate',
-  checksFailed: 'Checks failed',
-  rps: 'Requests/s'
-};
-
 const round = (value, digits = 1) => (value === null || value === undefined ? null : Number(value.toFixed(digits)));
 const ms = (value) => (value === null || value === undefined ? '–' : value < 10 ? `${value.toFixed(1)} ms` : `${Math.round(value)} ms`);
 const percent = (value) => `${((value || 0) * 100).toFixed(2)}%`;
 const rate = (value) => (value === null || value === undefined ? '–' : value.toFixed(1));
 
-const describeThreshold = (threshold) => {
-  const format = threshold.metric === 'errorRate' ? percent : /^p\d+$/.test(threshold.metric) ? ms : (value) => `${value}`;
-  return `${THRESHOLD_LABELS[threshold.metric] || threshold.metric} ${threshold.op} ${format(threshold.value)} (actual ${format(threshold.actual)})`;
-};
+const describeThreshold = (threshold) => `${threshold.scopeLabel && threshold.scopeLabel !== 'Whole test' ? `${threshold.scopeLabel}: ` : ''}${describeRule(threshold)} (actual ${formatRuleValue(threshold.metric, threshold.actual)})`;
 
 export const statusCategory = (status) => {
   const code = Number(status);
@@ -124,6 +114,10 @@ export const toMarkdown = (report, meta = {}) => {
   lines.push(`# Load test: ${meta.collectionName || 'collection'}`);
   lines.push('');
   lines.push(`- **Started:** ${new Date(report.startedAt).toLocaleString()}`);
+  if (report.runEnvironment) {
+    lines.push(`- **Ran on:** ${ranOnText(report.runEnvironment)}${report.runEnvironment.where?.buildUrl ? ` ([build](${report.runEnvironment.where.buildUrl}))` : ''}`);
+    lines.push(`- **Target:** ${targetOf(report.runEnvironment)}`);
+  }
   lines.push(`- **Mode:** ${report.mode === 'quick' ? 'Quick' : 'Scenario'} · **Profile:** ${describeProfile(report.profile)}`);
   lines.push(`- **Duration:** ${report.durationSec.toFixed(1)} s · **Requests:** ${totals.count} · **Req/s:** ${rate(totals.rps)} · **Iterations:** ${totals.iterationsCompleted}`);
   lines.push(`- **Response time:** avg ${ms(totals.latency.mean)} · p90 ${ms(totals.latency.p90)} · p95 ${ms(totals.latency.p95)} · p99 ${ms(totals.latency.p99)} · max ${ms(totals.latency.max)}`);
@@ -135,7 +129,7 @@ export const toMarkdown = (report, meta = {}) => {
   if (report.thresholds.length) {
     lines.push('', '## Thresholds', '');
     report.thresholds.forEach((threshold) => {
-      lines.push(`- ${threshold.passed ? '✅' : '❌'} ${describeThreshold(threshold)}`);
+      lines.push(`- ${threshold.passed ? '✅' : threshold.passed === false ? '❌' : '–'} ${describeThreshold(threshold)}`);
     });
   }
 
@@ -228,8 +222,8 @@ export const toHtml = (report, meta = {}) => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style>
-  :root { --ink: #1f2328; --muted: #656d76; --line: #d8dee4; --surface: #ffffff; --stripe: #f6f8fa; --series: #2f6fb3; --pass: #1a7f37; --warn: #9a6700; --fail: #cf222e; }
-  @media (prefers-color-scheme: dark) { :root { --ink: #e6edf3; --muted: #9198a1; --line: #30363d; --surface: #0d1117; --stripe: #161b22; --series: #6ca4e8; --pass: #3fb950; --warn: #d29922; --fail: #f85149; } }
+  :root { --ink: #1f2328; --muted: #656d76; --line: #d8dee4; --surface: #ffffff; --series: #2f6fb3; --pass: #1a7f37; --warn: #9a6700; --fail: #cf222e; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #e6edf3; --muted: #9198a1; --line: #30363d; --surface: #0d1117; --series: #6ca4e8; --pass: #3fb950; --warn: #d29922; --fail: #f85149; } }
   body { margin: 0; padding: 24px; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--surface); }
   h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 24px 0 8px; }
   .muted { color: var(--muted); }
@@ -243,8 +237,7 @@ export const toHtml = (report, meta = {}) => {
   svg { width: 100%; height: auto; } svg text { font-size: 10px; fill: var(--muted); }
   svg .grid { stroke: var(--line); stroke-width: 1; } svg .series { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { padding: 6px 8px; text-align: right; white-space: nowrap; }
-  th { border-bottom: 1px solid var(--line); } tbody tr:nth-child(even) { background: var(--stripe); }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
   td:last-child { white-space: normal; } th:first-child, td:first-child { text-align: left; }
   th { font-weight: 500; color: var(--muted); }
   .chip { display: inline-block; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; font-size: 12px; }
@@ -256,6 +249,7 @@ export const toHtml = (report, meta = {}) => {
 <body>
 <h1>${escapeHtml(title)}</h1>
 <div class="muted">${escapeHtml(new Date(report.startedAt).toLocaleString())} · ${report.mode === 'quick' ? 'Quick' : 'Scenario'} · ${escapeHtml(describeProfile(report.profile))} · ${report.durationSec.toFixed(1)} s${report.stoppedEarly ? ' · stopped early' : ''}</div>
+${report.runEnvironment ? `<div class="muted">Ran on ${escapeHtml(ranOnText(report.runEnvironment))}${report.runEnvironment.where?.buildUrl ? ` · <a href="${escapeHtml(report.runEnvironment.where.buildUrl)}">build</a>` : ''} · target ${escapeHtml(targetOf(report.runEnvironment))}</div>` : ''}
 
 <div class="tiles">
   ${tile('Requests', totals.count)}
@@ -270,7 +264,7 @@ export const toHtml = (report, meta = {}) => {
   ${report.machine ? tile('Generator peak CPU', `${Math.round(report.machine.peakCpuPercent)}%`) : ''}
 </div>
 
-${report.thresholds.length ? `<h2>Thresholds</h2><ul>${report.thresholds.map((threshold) => `<li class="${threshold.passed ? 'pass' : 'fail'}">${threshold.passed ? '✓' : '✗'} ${escapeHtml(describeThreshold(threshold))}</li>`).join('')}</ul>` : ''}
+${report.thresholds.length ? `<h2>Pass or fail</h2><ul>${report.thresholds.map((threshold) => `<li class="${threshold.passed ? 'pass' : 'fail'}">${threshold.passed ? '✓' : '✗'} ${escapeHtml(describeThreshold(threshold))}</li>`).join('')}</ul>` : ''}
 
 <h2>Over time</h2>
 ${charts}

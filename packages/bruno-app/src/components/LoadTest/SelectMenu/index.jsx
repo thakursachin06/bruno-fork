@@ -5,7 +5,8 @@ import MenuDropdown from 'ui/MenuDropdown';
 /**
  * A select built on MenuDropdown, so load-test settings and chart filters use
  * the app's standard menu. `variant="field"` looks like a form input;
- * `variant="inline"` is plain text with a chevron (chart filters).
+ * `variant="inline"` is plain text with a chevron (chart filters). `scroll`
+ * caps the list's height and scrolls it, keeping the search box in view.
  */
 const SelectMenu = ({
   value,
@@ -18,7 +19,8 @@ const SelectMenu = ({
   variant = 'field',
   placement = 'bottom-start',
   ariaLabel,
-  title
+  title,
+  scroll = false
 }) => {
   const [query, setQuery] = useState('');
   const selected = options.find((option) => option.value === value);
@@ -57,6 +59,7 @@ const SelectMenu = ({
       selectedItemId={value}
       placement={placement}
       header={header}
+      menuClassName={scroll ? 'max-h-72 overflow-y-auto' : undefined}
       disabled={disabled}
       onChange={(opened) => {
         if (!opened) setQuery('');

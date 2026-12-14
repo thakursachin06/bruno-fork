@@ -9,7 +9,7 @@
 const { normalizeCpuLimit } = require('../load/cpu-limit');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { ipcMain, utilityProcess, dialog, BrowserWindow } = require('electron');
+const { app, ipcMain, utilityProcess, dialog, BrowserWindow } = require('electron');
 const { cloneDeep } = require('lodash');
 const { createEngine } = require('../engine');
 const { createExecutionContext } = require('../engine/context');
@@ -18,6 +18,7 @@ const { findItemInCollection, getAllRequestsInFolderRecursively, sortFolder, get
 const { createMainSettingsProvider, createMainOAuth2Provider, snapshotSettings } = require('../engine-host/main-adapters');
 const { getProcessEnvVars } = require('../store/process-env');
 const { slimCollectionForRun } = require('../load/run-spec');
+const { describeRunEnvironment } = require('../load/run-environment');
 const { readDataFile, DATA_MODES } = require('../load/data-file');
 const { normalizeGroups } = require('../load/groups');
 
@@ -119,8 +120,9 @@ const buildRunSpec = async ({ collection: fullCollection, folderUid, itemUids, e
     const parsed = await readDataFile(config.dataFile.path);
     data = { name: path.basename(config.dataFile.path), columns: parsed.columns, rows: parsed.rows, mode: DATA_MODES.has(config.dataMode) ? config.dataMode : 'user' };
   }
+  const allItems = groups ? groups.flatMap((group) => [...group.setupItems, ...group.items, ...group.teardownItems]) : [...setupItems, ...runItems, ...teardownItems];
   const oauth2Tokens = await prefetchOAuth2Tokens({
-    items: groups ? groups.flatMap((group) => [...group.setupItems, ...group.items, ...group.teardownItems]) : [...setupItems, ...runItems, ...teardownItems],
+    items: allItems,
     collection,
     envVars,
     runtimeVariables,
@@ -152,7 +154,9 @@ const buildRunSpec = async ({ collection: fullCollection, folderUid, itemUids, e
     thinkTimeJitter: config.thinkTimeJitter ?? 0.2,
     requestDelayMs: config.requestDelayMs || 0,
     gracefulStopSec: config.gracefulStopSec ?? 10,
-    thresholds: config.thresholds || []
+    thresholds: config.thresholds || [],
+    // Where this run happened (computer or CI, machine, versions, target), kept in the report.
+    runEnvironment: describeRunEnvironment({ appVersion: app.getVersion(), environmentName: environment?.name, items: allItems, envVars })
   };
 };
 

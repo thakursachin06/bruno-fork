@@ -1,7 +1,7 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import toast from 'react-hot-toast';
-import { IconArrowsLeftRight, IconUpload, IconX } from '@tabler/icons';
+import { IconArrowsLeftRight, IconFileUpload, IconUpload, IconX } from '@tabler/icons';
 import Button from 'ui/Button/index';
 import { setCompareRun, swapCompareRuns } from 'providers/ReduxStore/slices/load-tests';
 import TimeSeriesChart from '../TimeSeriesChart';
@@ -14,8 +14,8 @@ import { alignTimelines, keyDifferences, parseRunFile, requestRows, settingsRows
  */
 
 const SLOTS = [
-  { key: 'a', title: 'A · Baseline' },
-  { key: 'b', title: 'B · Compare' }
+  { key: 'a', title: 'A · Baseline', empty: 'The run to compare against' },
+  { key: 'b', title: 'B · Compare', empty: 'The run to check' }
 ];
 
 const formatMs = (value) => (value === null || value === undefined ? '–' : `${Math.round(value).toLocaleString()} ms`);
@@ -34,17 +34,44 @@ const readText = (file) => (typeof file.text === 'function'
 
 const Change = ({ value, testId }) => <span className={`change change-${value.tone}`} data-testid={testId}>{value.text}</span>;
 
+// One side of the comparison: a drop zone for an exported report until a run is chosen.
 const RunSlot = ({ slot, run, currentRun, onUpload, onUseCurrent, onClear }) => {
   const inputRef = useRef(null);
+  const [dragging, setDragging] = useState(false);
   const usingCurrent = run?.source === 'run' && currentRun && run.report.startedAt === currentRun.report.startedAt;
   const handleFile = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (file) onUpload(file);
   };
+  const dropProps = {
+    onDragOver: (event) => {
+      event.preventDefault();
+      setDragging(true);
+    },
+    onDragLeave: () => setDragging(false),
+    onDrop: (event) => {
+      event.preventDefault();
+      setDragging(false);
+      const file = event.dataTransfer?.files?.[0];
+      if (file) onUpload(file);
+    }
+  };
+  const actions = (
+    <div className="flex flex-wrap gap-2">
+      <Button size="sm" variant="outline" color="secondary" icon={<IconUpload size={14} />} onClick={() => inputRef.current?.click()} data-testid={`load-test-compare-upload-${slot.key}`}>
+        {run ? 'Replace…' : 'Upload JSON…'}
+      </Button>
+      {currentRun && !usingCurrent && (
+        <Button size="sm" variant="outline" color="secondary" onClick={onUseCurrent} data-testid={`load-test-compare-current-${slot.key}`}>
+          Use {currentRun.label}
+        </Button>
+      )}
+    </div>
+  );
 
   return (
-    <div className="compare-slot flex flex-col gap-2" data-testid={`load-test-compare-slot-${slot.key}`}>
+    <div className={`compare-slot ${run ? 'is-filled' : 'is-empty'} ${dragging ? 'is-dragging' : ''}`} {...dropProps} data-testid={`load-test-compare-slot-${slot.key}`}>
       <div className="flex items-center justify-between gap-2">
         <span className="compare-slot-title">{slot.title}</span>
         {run && (
@@ -54,28 +81,28 @@ const RunSlot = ({ slot, run, currentRun, onUpload, onUseCurrent, onClear }) => 
         )}
       </div>
       {run ? (
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <span className="font-medium truncate" title={run.label} data-testid={`load-test-compare-label-${slot.key}`}>{run.label}</span>
-          <span className="text-xs text-muted truncate">
-            {run.source === 'file' ? run.fileName : 'From this session'} · {startedLabel(run.report)}
-          </span>
-          <span className="text-xs text-muted">
-            {formatCount(run.report.totals?.count)} requests · {(run.report.totals?.rps ?? 0).toFixed(1)} req/s · P95 {formatMs(run.report.totals?.latency?.p95)}
-          </span>
-        </div>
+        <>
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <span className="font-medium truncate" title={run.label} data-testid={`load-test-compare-label-${slot.key}`}>{run.label}</span>
+            <span className="text-xs text-muted truncate">
+              {run.source === 'file' ? run.fileName : 'From this session'} · {startedLabel(run.report)}
+            </span>
+          </div>
+          <div className="compare-slot-stats">
+            <span><strong>{formatCount(run.report.totals?.count)}</strong> requests</span>
+            <span><strong>{(run.report.totals?.rps ?? 0).toFixed(1)}</strong> req/s</span>
+            <span>P95 <strong>{formatMs(run.report.totals?.latency?.p95)}</strong></span>
+          </div>
+          {actions}
+        </>
       ) : (
-        <div className="text-xs text-muted">Pick a run: upload a report exported with Export → JSON{currentRun ? ', or use the current run' : ''}.</div>
+        <div className="compare-drop">
+          <IconFileUpload size={22} strokeWidth={1.5} aria-hidden="true" />
+          <span className="text-sm">{slot.empty}</span>
+          <span className="text-xs text-muted">Drop a report exported with Export → JSON here{currentRun ? ', or use a run from this session' : ''}.</span>
+          {actions}
+        </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" color="secondary" icon={<IconUpload size={14} />} onClick={() => inputRef.current?.click()} data-testid={`load-test-compare-upload-${slot.key}`}>
-          {run ? 'Replace with file…' : 'Upload JSON…'}
-        </Button>
-        {currentRun && !usingCurrent && (
-          <Button size="sm" variant="outline" color="secondary" onClick={onUseCurrent} data-testid={`load-test-compare-current-${slot.key}`}>
-            Use {currentRun.label}
-          </Button>
-        )}
-      </div>
       <input ref={inputRef} type="file" accept=".json,application/json" className="hidden" onChange={handleFile} data-testid={`load-test-compare-file-${slot.key}`} />
     </div>
   );
@@ -123,8 +150,8 @@ const CompareRuns = ({ collectionUid, compare, currentRun }) => {
       </div>
 
       {!both && (
-        <div className="text-sm text-muted text-center py-6" data-testid="load-test-compare-empty">
-          Choose two runs to compare. Export a finished run with Export → JSON to keep it for later.
+        <div className="text-xs text-muted" data-testid="load-test-compare-empty">
+          Pick both runs to see the summary, the charts and each request side by side. Changes are shown from A to B: green when B is better. To keep a run for later, export it with Export → JSON on the Run tab.
         </div>
       )}
 

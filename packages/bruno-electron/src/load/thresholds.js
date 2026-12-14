@@ -1,15 +1,25 @@
 /**
- * Pass/fail thresholds evaluated on the run totals.
- * A threshold is `{ metric, op, value }`, e.g. `{ metric: 'p95', op: '<', value: 500 }`.
+ * Pass/fail rules ("thresholds"), evaluated on the run totals or a part of them.
+ *
+ * A rule is `{ metric, op, value, scope?, abortOnFail? }`, for example
+ *   { metric: 'p95', op: '<', value: 500 }                                  whole test
+ *   { metric: 'p95', op: '<', value: 300, scope: 'request:Buyers · Pay' }    one request
+ *   { metric: 'errorRate', op: '<', value: 0.01, scope: 'group:buyers' }     one user group
+ * Rates are fractions (0.01 = 1%); times are milliseconds. `abortOnFail` stops the run
+ * as soon as the rule fails (checked once a second, after a short grace period).
  */
 const METRICS = {
-  p50: (totals) => totals.latency.p50,
-  p90: (totals) => totals.latency.p90,
-  p95: (totals) => totals.latency.p95,
-  p99: (totals) => totals.latency.p99,
-  errorRate: (totals) => totals.errorRate,
-  checksFailed: (totals) => totals.checksFailed,
-  rps: (totals) => totals.rps
+  mean: (stats) => stats.latency?.mean ?? null,
+  p50: (stats) => stats.latency?.p50 ?? null,
+  p90: (stats) => stats.latency?.p90 ?? null,
+  p95: (stats) => stats.latency?.p95 ?? null,
+  p99: (stats) => stats.latency?.p99 ?? null,
+  max: (stats) => stats.latency?.max ?? null,
+  errorRate: (stats) => stats.errorRate ?? null,
+  failureRate: (stats) => stats.failureRate ?? null,
+  checksFailed: (stats) => stats.checksFailed ?? null,
+  rps: (stats) => stats.rps ?? null,
+  count: (stats) => stats.count ?? null
 };
 
 const OPERATORS = {
@@ -19,14 +29,43 @@ const OPERATORS = {
   '>=': (a, b) => a >= b
 };
 
-const evaluateThresholds = (thresholds, totals) => thresholds.map((threshold) => {
-  const read = METRICS[threshold.metric];
-  const compare = OPERATORS[threshold.op];
-  if (!read || !compare) {
-    return { ...threshold, actual: null, passed: false, error: 'Unknown metric or operator' };
-  }
-  const actual = read(totals);
-  return { ...threshold, actual, passed: actual !== null && compare(actual, threshold.value) };
-});
+// Rules don't fail on too little data: "Pay P95 < 300" isn't judged before Pay has run.
+const MIN_REQUESTS_FOR_ABORT = 20;
 
-module.exports = { evaluateThresholds };
+const scopeOf = (rule) => {
+  const scope = rule.scope || 'test';
+  if (scope.startsWith('group:')) return { type: 'group', key: scope.slice(6) };
+  if (scope.startsWith('request:')) return { type: 'request', key: scope.slice(8) };
+  return { type: 'test', key: null };
+};
+
+/**
+ * `results` is { overall, byRequest: [{ name, ... }], byGroup: { [groupId]: { name, ...stats } } },
+ * or, for older callers, just the overall totals.
+ */
+const evaluateThresholds = (thresholds = [], results = {}) => {
+  const { overall, byRequest = [], byGroup = {} } = results.latency || results.errorRate !== undefined ? { overall: results } : results;
+  return thresholds.map((threshold) => {
+    const read = METRICS[threshold.metric];
+    const compare = OPERATORS[threshold.op];
+    const scope = scopeOf(threshold);
+    if (!read || !compare) return { ...threshold, actual: null, passed: false, error: 'Unknown metric or operator' };
+    let stats = overall;
+    let scopeLabel = 'Whole test';
+    if (scope.type === 'group') {
+      stats = byGroup[scope.key];
+      scopeLabel = stats?.name ? `Scenario: ${stats.name}` : `Scenario: ${scope.key}`;
+    } else if (scope.type === 'request') {
+      stats = byRequest.find((row) => row.name === scope.key);
+      scopeLabel = scope.key;
+    }
+    if (!stats || stats.count === 0) return { ...threshold, scopeLabel, actual: null, count: 0, passed: null, error: 'No requests ran for this rule' };
+    const actual = read(stats);
+    return { ...threshold, scopeLabel, actual, count: stats.count, passed: actual !== null && compare(actual, threshold.value) };
+  });
+};
+
+// The first stop-on-fail rule that is failing with enough data behind it, or null.
+const firstAbortingFailure = (evaluated) => evaluated.find((result) => result.abortOnFail && result.passed === false && result.count >= MIN_REQUESTS_FOR_ABORT) || null;
+
+module.exports = { evaluateThresholds, firstAbortingFailure, METRICS };

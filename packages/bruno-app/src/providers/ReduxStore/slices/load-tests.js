@@ -42,7 +42,7 @@ export const DEFAULT_LOAD_TEST_CONFIG = {
 const createRunState = () => ({
   config: { ...DEFAULT_LOAD_TEST_CONFIG },
   runUid: null,
-  // Which screen the Load Test tab shows: the setup, the run (opened on start), or a comparison.
+  // Which tab the Load Test shows: 'setup', 'rules' (pass or fail), 'run' (opened on start) or 'compare'.
   view: 'setup',
   // The two runs being compared: { label, source: 'run' | 'file', fileName?, report } or null.
   compare: { a: null, b: null },
@@ -98,7 +98,7 @@ export const loadTestsSlice = createSlice({
     },
     setLoadTestView: (state, action) => {
       const { collectionUid, view } = action.payload;
-      ensureRun(state, collectionUid).view = ['run', 'compare'].includes(view) ? view : 'setup';
+      ensureRun(state, collectionUid).view = ['rules', 'run', 'compare'].includes(view) ? view : 'setup';
     },
     setCompareRun: (state, action) => {
       const { collectionUid, slot, run } = action.payload;

@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { IconAdjustmentsHorizontal, IconArrowsDiff, IconChevronRight, IconPlayerPlay, IconPlayerStop } from '@tabler/icons';
+import { IconPlayerPlay, IconPlayerStop } from '@tabler/icons';
 import toast from 'react-hot-toast';
 import Button from 'ui/Button/index';
+import Checkbox from 'ui/Checkbox';
 import { startLoadTest, stopLoadTest } from 'providers/ReduxStore/slices/load-tests-actions';
 import { DEFAULT_LOAD_TEST_CONFIG, renameLoadTestRun, selectLoadTest, setCompareRun, setLoadTestView, updateLoadTestConfig } from 'providers/ReduxStore/slices/load-tests';
 import LoadTestCharts from './LoadTestCharts';
@@ -12,11 +13,16 @@ import RunSummary from './RunSummary';
 import SelectMenu from './SelectMenu';
 import RunOrderPanel from './RunOrderPanel';
 import GroupTabs from './GroupTabs';
-import RunBreadcrumb from './RunBreadcrumb';
-import RunLink from './RunLink';
-import TimingBreakdown from './TimingBreakdown';
+import RunTitle from './RunTitle';
+import RanOn from './RanOn';
+import RunTabLabel from './RunTabLabel';
 import CompareRuns from './CompareRuns';
-import { configGroups, newGroup, totalShare, withEvenShares } from './groups';
+import PassRules from './PassRules';
+import RuleResults from './RuleResults';
+import GroupTable from './GroupTable';
+import { rulesOf, scopeOptions, toThresholds } from './rules';
+import { configGroups, newGroup, withEvenShares } from './groups';
+import { excludedOf, includedOf, orderedOf, toClassic } from './scenarios';
 import { LOAD_BY_OPTIONS, MAX_REQUESTS_PER_SECOND, PROFILE_OPTIONS, buildProfile, describePlan, durationSecOf, isRateMode, markersFor, previewPoints } from './profiles';
 
 const MARKER_LABELS = {
@@ -37,14 +43,6 @@ const collectRequests = (items = [], folderPath = '') => {
     ...folders.flatMap((folder) => collectRequests(folder.items || [], folderPath ? `${folderPath} / ${folder.name}` : folder.name)),
     ...requests.map((item) => ({ uid: item.uid, name: item.name, type: item.type, request: { method: item.request?.method }, folderPath }))
   ];
-};
-
-// The saved order first, then any requests it doesn't mention, in collection order.
-const applyOrder = (requests, order = []) => {
-  const byUid = new Map(requests.map((item) => [item.uid, item]));
-  const ordered = order.map((uid) => byUid.get(uid)).filter(Boolean);
-  const listed = new Set(ordered.map((item) => item.uid));
-  return [...ordered, ...requests.filter((item) => !listed.has(item.uid))];
 };
 
 const SetupTeardownSummary = ({ summary }) => {
@@ -93,33 +91,36 @@ const LoadTest = ({ collection }) => {
   const timeline = loadTest?.timeline || [];
   const {
     scriptsEnabled, sharedSandbox, maxWorkers, profileType, vus, baseVus, rps, baseRps, durationMin,
-    thinkTimeMs, p95Limit, errorRateLimit
+    thinkTimeMs
   } = config;
   const rateMode = isRateMode(config);
+  const rules = rulesOf(config);
   const mode = scriptsEnabled ? 'scenario' : 'quick';
 
   const allRequests = useMemo(() => collectRequests(collection.items), [collection.items]);
   const knownUids = new Set(allRequests.map((item) => item.uid));
 
-  // User groups: each with its own requests, order and setup/teardown. One group = the classic setup.
+  // Scenarios (stored as "groups"): each a named list of requests with its own setup/teardown
+  // and a share of the users. One scenario, "All requests", is the classic setup.
   const groups = configGroups(config);
-  const multipleGroups = groups.length > 1;
   const groupViews = groups.map((group) => {
-    const ordered = applyOrder(allRequests, group.order);
-    const included = ordered.filter((item) => !group.excludedItemUids.includes(item.uid));
+    const ordered = orderedOf(group, allRequests);
+    const included = includedOf(group, allRequests);
     return {
       ...group,
       requests: ordered,
+      excludedUids: [...excludedOf(group, allRequests)],
       includedRequests: included,
       includedUids: included.map((item) => item.uid),
-      setupUids: group.setupItemUids.filter((uid) => knownUids.has(uid)),
-      teardownUids: group.teardownItemUids.filter((uid) => knownUids.has(uid))
+      setupUids: (group.setupItemUids || []).filter((uid) => knownUids.has(uid)),
+      teardownUids: (group.teardownItemUids || []).filter((uid) => knownUids.has(uid)),
+      setupScope: group.setupScope || 'test'
     };
   });
   const activeGroup = groupViews.find((group) => group.id === config.activeGroupId) || groupViews[0];
-  const { requests, includedRequests, setupUids, teardownUids, setupScope, excludedItemUids } = activeGroup;
-  const allIncludedUids = [...new Set(groupViews.flatMap((group) => group.includedUids))];
-  const sharesTotal = totalShare(groups);
+  const { includedRequests } = activeGroup;
+  // The scenarios a run uses: all of them, or just one for "Run only this scenario".
+  const runViewsFor = (onlyId) => (onlyId ? groupViews.filter((group) => group.id === onlyId) : groupViews);
 
   const sandboxMode = collection.securityConfig?.jsSandboxMode === 'developer' ? 'developer' : 'safe';
   const reuseSandboxes = Boolean(scriptsEnabled && sharedSandbox && sandboxMode === 'safe');
@@ -127,12 +128,14 @@ const LoadTest = ({ collection }) => {
 
   const setConfig = (changes) => dispatch(updateLoadTestConfig({ collectionUid: collection.uid, changes }));
   const isActive = status === 'starting' || status === 'running' || status === 'stopping';
-  // Three screens: the setup, the run (opened when a run starts) and the comparison of two runs.
-  // Leaving the run screen doesn't stop the run; the setup screen links back to it.
-  const showCompare = loadTest?.view === 'compare';
-  const showRun = !showCompare && loadTest?.view === 'run' && status !== 'idle';
-  const showSetup = !showRun && !showCompare;
-  const showView = (view) => dispatch(setLoadTestView({ collectionUid: collection.uid, view }));
+  // Tabs: Setup, Pass or fail, Run (opened when a run starts) and Compare. Switching tabs
+  // never stops a run; the Run tab's label shows its state from anywhere.
+  const view = ['setup', 'rules', 'run', 'compare'].includes(loadTest?.view) ? loadTest.view : 'setup';
+  const showSetup = view === 'setup';
+  const showRules = view === 'rules';
+  const showRun = view === 'run';
+  const showCompare = view === 'compare';
+  const showView = (next) => dispatch(setLoadTestView({ collectionUid: collection.uid, view: next }));
   const runTitle = loadTest?.runName || `Run ${loadTest?.runNumber || 1}`;
   // The finished run, as the comparison takes it (a snapshot, so a new run doesn't change it).
   const currentRun = status === 'done' && report
@@ -144,29 +147,31 @@ const LoadTest = ({ collection }) => {
     showView('compare');
   };
 
-  // Changes to the selected group (materialises the groups list on first edit).
+  // Changes to scenarios (materialises the list on first edit). Edits to the selected
+  // scenario's requests use the exclusion form (see scenarios.js).
   const updateGroups = (next, extra = {}) => setConfig({ groups: next, ...extra });
-  const updateActiveGroup = (changes) => updateGroups(groups.map((group) => (group.id === activeGroup.id ? { ...group, ...changes } : group)));
+  const updateActiveGroup = (changes) => updateGroups(groups.map((group) => (group.id === activeGroup.id ? { ...toClassic(group, allRequests), ...changes } : group)));
+  const excludedNow = activeGroup.excludedUids;
 
-  const toggleRequest = (uid) => {
-    updateActiveGroup({ excludedItemUids: excludedItemUids.includes(uid) ? excludedItemUids.filter((excluded) => excluded !== uid) : [...excludedItemUids, uid] });
-  };
+  const toggleRequest = (uid) => updateActiveGroup({ excludedItemUids: excludedNow.includes(uid) ? excludedNow.filter((excluded) => excluded !== uid) : [...excludedNow, uid] });
   const toggleAll = (include) => updateActiveGroup({ excludedItemUids: include ? [] : allRequests.map((item) => item.uid) });
+  // Tick (include) or untick a whole folder at once.
+  const toggleFolder = (uids, include) => updateActiveGroup({
+    excludedItemUids: include ? excludedNow.filter((uid) => !uids.includes(uid)) : [...new Set([...excludedNow, ...uids])]
+  });
   const moveRequest = (uid, toIndex) => {
-    const uids = requests.map((item) => item.uid).filter((value) => value !== uid);
-    const target = Math.max(0, Math.min(toIndex, uids.length));
-    uids.splice(target, 0, uid);
+    const uids = activeGroup.requests.map((item) => item.uid).filter((value) => value !== uid);
+    uids.splice(Math.max(0, Math.min(toIndex, uids.length)), 0, uid);
     updateActiveGroup({ order: uids });
   };
   const resetOrder = () => updateActiveGroup({ order: [], excludedItemUids: [] });
 
   const addGroup = () => {
-    const renamed = groups.map((group) => (group.name === 'All users' ? { ...group, name: 'Group 1' } : group));
-    const added = newGroup(`Group ${groups.length + 1}`, allRequests.map((item) => item.uid));
-    updateGroups(withEvenShares([...renamed, added]), { activeGroupId: added.id });
+    const added = newGroup(`Scenario ${groups.length + 1}`, allRequests.map((item) => item.uid));
+    updateGroups(withEvenShares([...groups.map((group) => toClassic(group, allRequests)), added]), { activeGroupId: added.id });
   };
   const duplicateGroup = () => {
-    const source = groups.find((group) => group.id === activeGroup.id);
+    const source = toClassic(groups.find((group) => group.id === activeGroup.id), allRequests);
     const copy = { ...source, id: newGroup('', []).id, name: `${source.name} copy` };
     updateGroups(withEvenShares([...groups, copy]), { activeGroupId: copy.id });
   };
@@ -175,9 +180,21 @@ const LoadTest = ({ collection }) => {
     updateGroups(rest.length === 1 ? [{ ...rest[0], share: 100 }] : withEvenShares(rest), { activeGroupId: rest[0].id });
   };
 
-  const groupPayload = () => (multipleGroups
+  const folderCount = useMemo(() => new Set(allRequests.map((request) => request.folderPath)).size, [allRequests]);
+
+  const durationLabel = (() => {
+    const seconds = durationSecOf(config);
+    return seconds >= 60 ? `${Math.round((seconds / 60) * 10) / 10} min` : `${seconds} s`;
+  })();
+  const planSummary = [
+    groups.length > 1 ? `${groups.length} scenarios` : `${includedRequests.length} ${includedRequests.length === 1 ? 'request' : 'requests'}`,
+    `${rules.length} ${rules.length === 1 ? 'rule' : 'rules'}`,
+    `runs for ${durationLabel}`
+  ].join(' · ');
+
+  const groupPayload = (views) => (views.length > 1
     ? {
-        groups: groupViews.map((group) => ({
+        groups: views.map((group) => ({
           id: group.id,
           name: group.name,
           share: Number(group.share) || 0,
@@ -187,18 +204,21 @@ const LoadTest = ({ collection }) => {
           setupScope: group.setupScope
         }))
       }
-    : { setupItemUids: setupUids, teardownItemUids: teardownUids, setupScope });
+    : { setupItemUids: views[0].setupUids, teardownItemUids: views[0].teardownUids, setupScope: views[0].setupScope || 'test' });
 
   // Problems that stop a run from starting, with the message to show.
-  const startProblem = () => {
-    const empty = groupViews.find((group) => !group.includedUids.length);
-    if (empty) return multipleGroups ? `Group "${empty.name}" has no requests selected` : 'Select at least one request to run';
-    if (multipleGroups && sharesTotal !== 100) return `Group shares add up to ${sharesTotal}%; they must total 100%`;
+  const startProblem = (views) => {
+    const empty = views.find((group) => !group.includedUids.length);
+    if (empty) return groups.length > 1 ? `Scenario "${empty.name}" has no requests selected` : 'Select at least one request to run';
+    const total = views.reduce((sum, group) => sum + (Number(group.share) || 0), 0);
+    if (views.length > 1 && total !== 100) return `Scenario shares add up to ${total}%; they must total 100%`;
     return null;
   };
 
-  const handleStart = () => {
-    const problem = startProblem();
+  // `onlyId` runs a single scenario ("Run only this scenario") without changing the mix.
+  const handleStart = (onlyId) => {
+    const views = runViewsFor(typeof onlyId === 'string' ? onlyId : undefined);
+    const problem = startProblem(views);
     if (problem) {
       toast.error(problem);
       return;
@@ -210,14 +230,12 @@ const LoadTest = ({ collection }) => {
       thinkTimeMs: rateMode ? 0 : Number(thinkTimeMs) || 0,
       sharedSandbox: reuseSandboxes,
       maxWorkers,
-      thresholds: [
-        { metric: 'p95', op: '<', value: Number(p95Limit) },
-        { metric: 'errorRate', op: '<', value: Number(errorRateLimit) / 100 }
-      ],
-      ...groupPayload()
+      thresholds: toThresholds(rules),
+      ...groupPayload(views)
     };
+    const itemUids = [...new Set(views.flatMap((group) => group.includedUids))];
 
-    dispatch(startLoadTest({ collectionUid: collection.uid, itemUids: allIncludedUids, config: runConfig }))
+    dispatch(startLoadTest({ collectionUid: collection.uid, itemUids, config: runConfig }))
       .catch((error) => toast.error(error?.message || 'Could not start the load test'));
   };
 
@@ -225,82 +243,52 @@ const LoadTest = ({ collection }) => {
     dispatch(stopLoadTest(runUid));
   };
 
-  const plan = multipleGroups
-    ? `${describePlan(config, { requestCount: 2 }).replace('each executing all requests sequentially', 'each running its group\'s requests in order')} Groups: ${groupViews.map((group) => `${group.name} ${Number(group.share) || 0}% (${group.includedRequests.map((item) => item.name).join(' → ') || 'no requests'})`).join('; ')}.`
-    : describePlan({ ...config, setupScope }, { requestCount: includedRequests.length, setupCount: setupUids.length, teardownCount: teardownUids.length });
+  const plan = describePlan(config);
 
   return (
     <StyledWrapper className="flex flex-col gap-4 p-4 h-full overflow-auto" data-testid="load-test">
-      {showRun ? (
-        <div className="flex items-center justify-between gap-2" data-testid="load-test-run-header">
-          <RunBreadcrumb
-            runName={runTitle}
-            onBack={() => showView('setup')}
-            onRename={(name) => dispatch(renameLoadTestRun({ collectionUid: collection.uid, name }))}
-          />
-          <div className="flex items-center gap-2">
-            {isActive ? (
-              <Button color="danger" icon={<IconPlayerStop size={16} />} onClick={handleStop} disabled={status !== 'running'} data-testid="load-test-stop">
-                {status === 'stopping' ? 'Stopping…' : 'Stop'}
-              </Button>
-            ) : (
-              <>
-                <Button variant="outline" color="secondary" icon={<IconArrowsDiff size={16} />} onClick={openCompare} data-testid="load-test-open-compare">
-                  Compare
-                </Button>
-                <Button variant="outline" color="secondary" icon={<IconAdjustmentsHorizontal size={16} />} onClick={() => showView('setup')} data-testid="load-test-edit-setup">
-                  Edit setup
-                </Button>
-                <Button icon={<IconPlayerPlay size={16} />} onClick={handleStart} data-testid="load-test-start">
-                  Run again
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-      ) : showCompare ? (
-        <div className="flex items-center justify-between gap-2" data-testid="load-test-compare-header">
-          <nav className="breadcrumb" aria-label="Breadcrumb" data-testid="load-test-breadcrumb">
-            <button type="button" className="breadcrumb-link" onClick={() => showView('setup')} data-testid="load-test-breadcrumb-setup">
-              Load test
-            </button>
-            <IconChevronRight size={14} strokeWidth={1.5} className="breadcrumb-separator" aria-hidden="true" />
-            <span className="breadcrumb-current" aria-current="page">Compare runs</span>
-          </nav>
-        </div>
-      ) : (
-        <div className="flex items-center justify-between gap-2" data-testid="load-test-setup-header">
+      <div className="load-test-header" data-testid="load-test-header">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <nav className="breadcrumb" aria-label="Breadcrumb" data-testid="load-test-breadcrumb">
-              <span className="breadcrumb-current" aria-current="page">Load test</span>
-              <span className="text-xs text-muted">beta</span>
-              {status !== 'idle' && (
-                <>
-                  <IconChevronRight size={14} strokeWidth={1.5} className="breadcrumb-separator" aria-hidden="true" />
-                  <RunLink status={status} runName={runTitle} progress={progress} report={report} onOpen={() => showView('run')} />
-                </>
-              )}
-            </nav>
-            <div className="text-xs text-muted">
-              Runs on this machine, outside the app process.
+            <div className="load-test-title">Load test <span className="text-xs text-muted font-normal ml-1">beta</span></div>
+            <div className="text-xs text-muted" data-testid="load-test-collection-summary">
+              {collection.name} · {allRequests.length} {allRequests.length === 1 ? 'request' : 'requests'} in {folderCount} {folderCount === 1 ? 'folder' : 'folders'} · runs on this machine, outside the app process
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <Button variant="outline" color="secondary" icon={<IconArrowsDiff size={16} />} onClick={openCompare} data-testid="load-test-open-compare">
-              Compare runs
-            </Button>
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="text-xs text-muted hidden md:inline" data-testid="load-test-plan-summary">{planSummary}</span>
             {isActive ? (
               <Button color="danger" icon={<IconPlayerStop size={16} />} onClick={handleStop} disabled={status !== 'running'} data-testid="load-test-stop">
                 {status === 'stopping' ? 'Stopping…' : 'Stop'}
               </Button>
             ) : (
-              <Button icon={<IconPlayerPlay size={16} />} onClick={handleStart} data-testid="load-test-start">
-                Start run
+              <Button icon={<IconPlayerPlay size={16} />} onClick={() => handleStart()} data-testid="load-test-start">
+                {status === 'idle' ? 'Start run' : 'Run again'}
               </Button>
             )}
           </div>
         </div>
-      )}
+        <div className="load-test-tabs" role="tablist" aria-label="Load test">
+          {[
+            { id: 'setup', label: 'Setup' },
+            { id: 'rules', label: <>Pass or fail<span className="load-test-tab-count">{rules.length}</span></> },
+            { id: 'run', label: <RunTabLabel status={status} progress={progress} report={report} /> },
+            { id: 'compare', label: 'Compare' }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={view === tab.id}
+              className={`load-test-tab ${view === tab.id ? 'is-active' : ''}`}
+              onClick={() => (tab.id === 'compare' ? openCompare() : showView(tab.id))}
+              data-testid={`load-test-tab-${tab.id}`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {showCompare && <CompareRuns collectionUid={collection.uid} compare={compare} currentRun={currentRun} />}
 
@@ -393,60 +381,37 @@ const LoadTest = ({ collection }) => {
                   ]}
                 />
               </label>
-              <label className="flex items-start gap-2 col-span-3">
-                <input type="checkbox" checked={scriptsEnabled} onChange={(e) => setConfig({ scriptsEnabled: e.target.checked })} data-testid="load-test-scripts" />
-                <span>
-                  <span className="text-sm">Run scripts and tests</span>
-                  <span className="block text-xs text-muted">
-                    Off sends each request as prepared once per user: much more load from this machine, but no scripts, variables from responses or tests.
-                  </span>
+              <div className="flex flex-col gap-0.5 col-span-3">
+                <Checkbox size="sm" checked={scriptsEnabled} onChange={(e) => setConfig({ scriptsEnabled: e.target.checked })} label="Run scripts and tests" data-testid="load-test-scripts" />
+                <span className="text-xs text-muted pl-6">
+                  Off sends each request as prepared once per user: much more load from this machine, but no scripts, variables from responses or tests.
                 </span>
-              </label>
+              </div>
             </div>
             {scriptsEnabled && sandboxMode === 'safe' && (
               <div className="shared-sandbox" data-testid="load-test-shared-sandbox">
-                <label className="flex items-start gap-2">
-                  <input type="checkbox" checked={Boolean(sharedSandbox)} onChange={(e) => setConfig({ sharedSandbox: e.target.checked })} data-testid="load-test-shared-sandbox-toggle" />
-                  <span>
-                    <span className="text-sm">Reuse script sandboxes <span className="text-xs text-muted">(experimental)</span></span>
-                    <span className="block text-xs text-muted">
-                      Builds each Safe Mode sandbox once and reuses it for later scripts, like Postman. Several times faster with scripts and tests, but scripts stop being fully isolated from each other.
-                    </span>
+                <div className="flex flex-col gap-0.5">
+                  <Checkbox
+                    size="sm"
+                    checked={Boolean(sharedSandbox)}
+                    onChange={(e) => setConfig({ sharedSandbox: e.target.checked })}
+                    label={<>Reuse script sandboxes <span className="text-xs text-muted">(experimental)</span></>}
+                    data-testid="load-test-shared-sandbox-toggle"
+                  />
+                  <span className="text-xs text-muted pl-6">
+                    Builds each Safe Mode sandbox once and reuses it for later scripts, like Postman. Several times faster with scripts and tests, but scripts stop being fully isolated from each other.
                   </span>
-                </label>
-                <details className="mt-1 text-xs" open={Boolean(sharedSandbox)} data-testid="load-test-shared-sandbox-risks">
-                  <summary className={sharedSandbox ? 'warning' : 'text-muted'}>What might break</summary>
-                  <ul className="list-disc ml-5 mt-1 flex flex-col gap-1">
-                    <li>Values a script puts on the global object (<code>counter = counter || 0</code>, <code>globalThis.token = …</code>) carry over to later scripts, including other users'. <code>bru.setVar</code>, environment variables and cookies stay per user.</li>
-                    <li>Changes to built-in objects or libraries (<code>Array.prototype</code>, <code>JSON</code>, <code>Date</code>, chai plugins, a moment locale) affect later scripts on the same sandbox. Their tests can fail for no visible reason, or pass when they shouldn't.</li>
-                    <li>A script that leaks memory or breaks the sandbox affects other users until it is rebuilt (after any script error, or every 500 scripts).</li>
-                    <li>Results can differ from the Runner, where every script starts clean. If tests fail only with this on, turn it off.</li>
-                  </ul>
-                </details>
+                </div>
               </div>
             )}
-            <div className="text-xs text-muted -mt-1" data-testid="load-test-workers-note">
-              Workers: each one runs a share of the users on its own CPU core. Auto uses this machine's performance cores (about half the cores where that isn't known), fewer if other apps are busy. Maximum uses every core but one.
-            </div>
-            {!rateMode && (
-              <div className="text-xs text-muted -mt-1">Pause between runs: 0 sends the next run as soon as the last one finishes; 1,000–3,000 ms mimics people reading a page.</div>
-            )}
-
-            <details className="section" data-testid="load-test-pass-criteria">
-              <summary>Pass test if…</summary>
-              <div className="grid grid-cols-2 gap-3 mt-2">
-                <NumberField label="p95 response time below" value={p95Limit} min={1} onChange={(value) => setConfig({ p95Limit: value })} testId="load-test-p95-limit" suffix="ms" />
-                <NumberField label="Error rate below" value={errorRateLimit} step="0.1" onChange={(value) => setConfig({ errorRateLimit: value })} testId="load-test-error-limit" suffix="%" />
-              </div>
-            </details>
 
           </fieldset>
 
           <div className="run-order-column flex flex-col gap-3 min-w-0">
             <GroupTabs
-              groups={groups}
+              groups={groupViews}
               activeId={activeGroup.id}
-              users={Math.max(1, Number(vus) || 1)}
+              users={rateMode ? Math.max(1, Number(config.rps) || 1) : Math.max(1, Number(vus) || 1)}
               disabled={isActive}
               onSelect={(id) => setConfig({ activeGroupId: id })}
               onAdd={addGroup}
@@ -454,35 +419,61 @@ const LoadTest = ({ collection }) => {
               onShare={(share) => updateActiveGroup({ share: share === '' ? '' : Math.max(0, Math.min(100, Math.round(Number(share) || 0))) })}
               onDuplicate={duplicateGroup}
               onDelete={deleteGroup}
+              onRunOnly={() => handleStart(activeGroup.id)}
               onBalance={() => updateGroups(withEvenShares(groups))}
             />
             <RunOrderPanel
-              requests={requests}
-              excludedUids={excludedItemUids}
+              requests={activeGroup.requests}
+              excludedUids={excludedNow}
+              rootLabel={collection.name}
               disabled={isActive}
               onToggle={toggleRequest}
               onToggleAll={toggleAll}
+              onToggleFolder={toggleFolder}
               onMove={moveRequest}
               onReset={resetOrder}
-              setupUids={setupUids}
-              teardownUids={teardownUids}
-              setupScope={setupScope}
+              setupUids={activeGroup.setupUids}
+              teardownUids={activeGroup.teardownUids}
+              setupScope={activeGroup.setupScope}
               onChangeSetup={(uids) => updateActiveGroup({ setupItemUids: uids })}
               onChangeTeardown={(uids) => updateActiveGroup({ teardownItemUids: uids })}
               onChangeSetupScope={(value) => updateActiveGroup({ setupScope: value })}
             />
           </div>
         </div>
+      )}
 
+      {showRules && (
+        <section className="flex flex-col gap-3 max-w-5xl" data-testid="load-test-pass-criteria">
+          <div>
+            <div className="font-medium">Pass test if…</div>
+            <div className="text-xs text-muted">Each rule checks one number for the whole test, a scenario or a single request.</div>
+          </div>
+          <PassRules rules={rules} scopes={scopeOptions(groupViews)} disabled={isActive} onChange={(next) => setConfig({ rules: next })} />
+        </section>
+      )}
+
+      {showRun && status === 'idle' && (
+        <div className="text-sm text-muted text-center py-10" data-testid="load-test-no-run">
+          No run yet. Set up the test, then press Start run; results appear here as it runs.
+        </div>
+      )}
+
+      {showRun && status !== 'idle' && (
+        <div className="flex flex-col gap-1">
+          <RunTitle runName={runTitle} onRename={(name) => dispatch(renameLoadTestRun({ collectionUid: collection.uid, name }))} />
+          <RanOn runEnvironment={report?.runEnvironment || progress?.runEnvironment} peakCpuPercent={(report?.machine || progress?.machine)?.peakCpuPercent} />
+        </div>
       )}
 
       {showRun && status === 'failed' && loadTest?.error && (
         <div className="text-fail text-sm" data-testid="load-test-error">{loadTest.error}</div>
       )}
 
-      {showRun && (
+      {showRun && status !== 'idle' && (
         <>
           <RunSummary status={status} phase={loadTest?.phase} report={report} progress={progress} collectionName={collection.name} runName={runTitle} timeline={timeline} onStop={handleStop} />
+          <RuleResults rules={report?.thresholds || progress?.thresholds} abortedBy={report?.abortedBy || progress?.abortedBy} live={!report} />
           {runInfo && (
             <details className="run-settings text-xs text-muted" data-testid="load-test-run-info">
               <summary>Run settings</summary>
@@ -497,7 +488,7 @@ const LoadTest = ({ collection }) => {
             requestNames={report?.byRequest?.map((row) => row.name) || runInfo?.items || []}
             startedAt={report?.startedAt || loadTest?.startedAt || null}
           />
-          <TimingBreakdown totals={report?.totals || progress?.totals} rows={report?.byRequest || progress?.byRequest} />
+          <GroupTable rows={report?.byGroup || progress?.byGroup} usersByGroup={report?.groups} />
           <RequestTable rows={report?.byRequest || progress?.byRequest} />
           {(report?.warnings || progress?.warnings || []).filter((warning) => !warning.includes('was saturated')).length > 0 && (
             <ul className="warning text-xs list-disc pl-4" data-testid="load-test-warnings">

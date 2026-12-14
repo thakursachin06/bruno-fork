@@ -54,9 +54,26 @@ describe('load test exporters', () => {
   it('writes a Markdown summary with a request table', () => {
     const markdown = toMarkdown(report, { collectionName: 'Shop' });
     expect(markdown).toContain('# Load test: Shop');
-    expect(markdown).toContain('✅ p95 latency < 500 ms (actual 95 ms)');
+    expect(markdown).toContain('✅ P95 response below 500 ms (actual 95 ms)');
     expect(markdown).toContain('| Create order, "fast" | 100 | 23.8 |');
     expect(markdown).toContain('HTTP: 503 Service Unavailable ×1');
+  });
+
+  it('says where the run happened in Markdown and HTML', () => {
+    const runEnvironment = {
+      where: { kind: 'ci', label: 'GitHub Actions', project: 'acme/shop', branch: 'main', commit: 'abc1234', buildUrl: 'https://github.com/acme/shop/actions/runs/42' },
+      machine: { os: 'Linux 6.5', cpu: 'AMD EPYC', cores: 4, memoryGb: 16 },
+      runtime: { bruno: '2.0.0' },
+      target: { environment: 'Staging', hosts: ['api.example.com'] }
+    };
+    const markdown = toMarkdown({ ...report, runEnvironment }, { collectionName: 'Shop' });
+    expect(markdown).toContain('- **Ran on:** GitHub Actions · acme/shop · main @ abc1234 · Linux 6.5 · AMD EPYC, 4 cores, 16 GB · Bruno 2.0.0 ([build](https://github.com/acme/shop/actions/runs/42))');
+    expect(markdown).toContain('- **Target:** Staging · api.example.com');
+    const html = toHtml({ ...report, runEnvironment }, { collectionName: 'Shop' });
+    expect(html).toContain('Ran on GitHub Actions · acme/shop');
+    expect(html).toContain('<a href="https://github.com/acme/shop/actions/runs/42">build</a>');
+    // Older reports have no run environment and simply leave the line out.
+    expect(toMarkdown(report, { collectionName: 'Shop' })).not.toContain('Ran on');
   });
 
   it('writes a self-contained HTML report and escapes names', () => {

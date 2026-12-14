@@ -145,17 +145,13 @@ const formatDuration = (seconds) => {
   return Number.isInteger(minutes) ? plural(minutes, 'minute') : `${minutes.toFixed(1)} minutes`;
 };
 
-// One sentence describing what the run will do.
-export const describePlan = (config, { requestCount, setupCount = 0, teardownCount = 0 }) => {
+// One sentence describing the load shape over time.
+export const describePlan = (config) => {
   const { max, base } = loadLevels(config);
   const duration = formatDuration(durationSecOf(config));
   const rateMode = isRateMode(config);
-  const flow = requestCount === 1 ? 'the request' : 'all requests sequentially';
   const level = (value) => (rateMode ? `${value.toLocaleString()} requests per second` : plural(value, 'virtual user'));
   const lead = (value) => (rateMode ? level(value) : `${level(value)} run`);
-  const tail = rateMode
-    ? ` Requests are sent on schedule whatever the response time${requestCount > 1 ? ` (${(max / requestCount).toLocaleString(undefined, { maximumFractionDigits: 1 })} runs of ${plural(requestCount, 'request')} per second at the top)` : ''}; senders are added as needed, up to ${MAX_SENDERS.toLocaleString()}.`
-    : `, each executing ${flow}.`;
 
   let sentence;
   switch (config.profileType) {
@@ -180,10 +176,5 @@ export const describePlan = (config, { requestCount, setupCount = 0, teardownCou
     default:
       sentence = `${lead(max)} for ${duration}`;
   }
-  sentence = rateMode ? `${sentence}.${tail}` : `${sentence}${tail}`;
-
-  const extras = [];
-  if (setupCount) extras.push(config.setupScope === 'user' ? `setup runs once per user first (${plural(setupCount, 'request')})` : `setup runs once before the test (${plural(setupCount, 'request')})`);
-  if (teardownCount) extras.push(config.setupScope === 'user' ? `teardown once per user at the end (${plural(teardownCount, 'request')})` : `teardown once after it (${plural(teardownCount, 'request')})`);
-  return extras.length ? `${sentence} Also: ${extras.join('; ')}.` : sentence;
+  return `${sentence}.`;
 };
