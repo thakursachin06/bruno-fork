@@ -50,7 +50,7 @@ yarn-error.log*
 /renderer/out/
 /test-results/
 /playwright-report/
-/playwright/.cache/
+/e2e/playwright/.cache/
 /keycloak-logs/
 
 #dev editor
@@ -69,6 +69,9 @@ skills-lock.json
 # Benchmark results (generated at runtime)
 e2e/tests/benchmarks/results/
 /benchmark-report/
+
+# Load-test demo server and collection (local only)
+/load-test-collection/
 
 # Development plan files
 CLAUDE.local.md
